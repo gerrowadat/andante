@@ -925,6 +925,8 @@ type ClientInterface interface {
 	//
 	// Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
 	//
+	// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /discoveries (the `CreateDiscovery` operationId).
@@ -935,6 +937,8 @@ type ClientInterface interface {
 	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
 	//
 	// Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
+	//
+	// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -950,7 +954,7 @@ type ClientInterface interface {
 
 	// CreateProbeWithBody Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -959,7 +963,7 @@ type ClientInterface interface {
 
 	// CreateProbe Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -1079,6 +1083,8 @@ func (c *Client) ListChanges(ctx context.Context, params *ListChangesParams, req
 //
 // Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
 //
+// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /discoveries (the `CreateDiscovery` operationId).
@@ -1099,6 +1105,8 @@ func (c *Client) CreateDiscoveryWithBody(ctx context.Context, contentType string
 // Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
 //
 // Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
+//
+// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1134,7 +1142,7 @@ func (c *Client) ListLogs(ctx context.Context, params *ListLogsParams, reqEditor
 
 // CreateProbeWithBody Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1153,7 +1161,7 @@ func (c *Client) CreateProbeWithBody(ctx context.Context, contentType string, bo
 
 // CreateProbe Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2050,6 +2058,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
 	//
+	// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /discoveries (the `CreateDiscovery` operationId).
@@ -2060,6 +2070,8 @@ type ClientWithResponsesInterface interface {
 	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
 	//
 	// Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
+	//
+	// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2077,7 +2089,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithBodyWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2086,7 +2098,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2762,6 +2774,8 @@ func (c *ClientWithResponses) ListChangesWithResponse(ctx context.Context, param
 //
 // Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
 //
+// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /discoveries (the `CreateDiscovery` operationId).
@@ -2778,6 +2792,8 @@ func (c *ClientWithResponses) CreateDiscoveryWithBodyWithResponse(ctx context.Co
 // Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
 //
 // Asked for with `Accept: text/event-stream`, the answer is a stream of Server-Sent Events instead: a `stage` event (a DiscoveryStage) as each step starts, then one `result` event (a DiscoveryResult) or one `error` event (a Problem), and then the stream ends. A request that's refused before it starts, such as one with a bad URL, is still a plain problem.
+//
+// Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2807,7 +2823,7 @@ func (c *ClientWithResponses) ListLogsWithResponse(ctx context.Context, params *
 
 // CreateProbeWithBodyWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2822,7 +2838,7 @@ func (c *ClientWithResponses) CreateProbeWithBodyWithResponse(ctx context.Contex
 
 // CreateProbeWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. Only --probes-at-once probes and discoveries run at once, for everyone. Past that, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -30,6 +31,7 @@ const (
 var (
 	ErrDisallowed   = errors.New("disallowed by robots.txt")
 	ErrAddress      = errors.New("refused to connect to a private address")
+	ErrPort         = errors.New("refused to connect to a port that isn't allowed")
 	ErrScheme       = errors.New("only http and https URLs can be fetched")
 	ErrTooManyHops  = errors.New("too many redirects")
 	ErrBodyTooLarge = errors.New("response body is too large")
@@ -86,7 +88,16 @@ type FetcherOptions struct {
 	Clock        Clock
 	// AddressAllowed overrides which addresses may be dialled.
 	AddressAllowed func(netip.Addr) bool
+	// Ports are the ports that may be dialled. Empty allows any.
+	Ports []uint16
+	// MaxHosts is how many hosts' state to keep before forgetting idle ones. Zero means
+	// defaultMaxHosts.
+	MaxHosts int
 }
+
+// defaultMaxHosts is how many hosts a Fetcher keeps state for before it forgets the
+// idle ones. A host it forgets only loses its cached robots.txt.
+const defaultMaxHosts = 1000
 
 // Fetcher is the one way andante requests other people's pages. Every strategy
 // shares one, so politeness holds per host across all of them.
@@ -131,8 +142,14 @@ func NewFetcher(opts FetcherOptions) *Fetcher {
 		if !allowed(addrPort.Addr().Unmap()) {
 			return fmt.Errorf("%w: %s", ErrAddress, addrPort.Addr())
 		}
+		if len(opts.Ports) > 0 && !slices.Contains(opts.Ports, addrPort.Port()) {
+			return fmt.Errorf("%w: %d", ErrPort, addrPort.Port())
+		}
 		return nil
 	}}
+	if opts.MaxHosts <= 0 {
+		opts.MaxHosts = defaultMaxHosts
+	}
 	return &Fetcher{
 		opts:  opts,
 		hosts: make(map[string]*hostState),
@@ -206,10 +223,38 @@ func (f *Fetcher) host(key string) *hostState {
 	defer f.mu.Unlock()
 	h, ok := f.hosts[key]
 	if !ok {
+		if len(f.hosts) >= f.opts.MaxHosts {
+			f.forgetIdle()
+		}
 		h = &hostState{slot: make(chan struct{}, 1)}
 		f.hosts[key] = h
 	}
 	return h
+}
+
+// forgetIdle drops the hosts nothing is waiting on: none in flight, none backing off,
+// and none asked recently enough to need spacing. Forgetting one only loses its
+// robots.txt, which is fetched again next time. f.mu is held.
+func (f *Fetcher) forgetIdle() {
+	now := f.opts.Clock.Now()
+	for key, h := range f.hosts {
+		select {
+		case h.slot <- struct{}{}:
+		default:
+			continue // In use.
+		}
+		if !now.Before(h.blockedUntil) && !now.Before(h.lastRequest.Add(f.opts.Interval)) {
+			delete(f.hosts, key)
+		}
+		<-h.slot
+	}
+}
+
+// Hosts returns how many hosts the Fetcher is keeping state for.
+func (f *Fetcher) Hosts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.hosts)
 }
 
 // hop makes one request, holding the host's slot, and returns the page or where
@@ -258,6 +303,9 @@ func (f *Fetcher) hop(ctx context.Context, method, rawURL string, validators Val
 	if err != nil {
 		if errors.Is(err, ErrAddress) {
 			return nil, "", fmt.Errorf("%s: %w", u.Hostname(), ErrAddress)
+		}
+		if errors.Is(err, ErrPort) {
+			return nil, "", fmt.Errorf("%s: %w", u.Host, ErrPort)
 		}
 		return nil, "", fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
@@ -397,6 +445,9 @@ func (f *Fetcher) fetchRobots(ctx context.Context, h *hostState, u *url.URL) err
 	if err != nil {
 		if errors.Is(err, ErrAddress) {
 			return fmt.Errorf("%s: %w", u.Hostname(), ErrAddress)
+		}
+		if errors.Is(err, ErrPort) {
+			return fmt.Errorf("%s: %w", u.Host, ErrPort)
 		}
 		return fmt.Errorf("fetch robots.txt of %s: %w", u.Host, err)
 	}

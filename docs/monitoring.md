@@ -22,6 +22,7 @@ you create. Tokens and read IDs are never labels.
 |---|---|---|
 | `andante_build_info` | `version`, `commit` | What's running |
 | `andante_catalogue_requests_total` | `route`, `status` | Catalogue API requests |
+| `andante_catalogue_probes_refused_total` | | Probes and discoveries refused because `--probes-at-once` were running |
 | `andante_sync_changes_total` | | Catalogue changes applied to the server's copy |
 | `andante_sync_failures_total` | | Failed attempts to sync |
 | `andante_sync_last_success_timestamp_seconds` | | When the copy was last known to be current |

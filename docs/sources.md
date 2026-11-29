@@ -178,5 +178,8 @@ Its `seq` never changes.
 | Redirects stop after 5 hops, and each hop obeys all of the above | |
 | Response bodies are limited | `--crawl-max-body` (5 MiB) |
 | Private and loopback addresses are refused, after DNS and on every redirect | `--crawl-allow-private` |
+| Only web ports are dialled, on every redirect too | `--crawl-ports` (80, 443) |
+| Only so many probes and discoveries run at once, for everyone | `--probes-at-once` (4) |
+| A host that has gone quiet is forgotten once there are a thousand, losing only its cached robots.txt | |
 
 Feed requests never trigger a crawl.

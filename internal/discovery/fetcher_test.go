@@ -478,3 +478,52 @@ func TestPublicAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyAllowedPorts(t *testing.T) {
+	site := sitetest.Serve(t, "comiccontrol")
+	port, err := strconv.ParseUint(site.URL[strings.LastIndex(site.URL, ":")+1:], 10, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := sitetest.FetcherOptions(sitetest.NewClock())
+	opts.Ports = []uint16{80, 443}
+	if _, err := fetch(t, discovery.NewFetcher(opts), site.URL+"/1.html"); !errors.Is(err, discovery.ErrPort) {
+		t.Errorf("Fetch from port %d = %v, want ErrPort", port, err)
+	}
+	if got := len(site.Requests()); got != 0 {
+		t.Errorf("the host got %d requests", got)
+	}
+	opts.Ports = append(opts.Ports, uint16(port))
+	if _, err := fetch(t, discovery.NewFetcher(opts), site.URL+"/1.html"); err != nil {
+		t.Errorf("Fetch with the port allowed = %v", err)
+	}
+}
+
+func TestIdleHostsAreForgotten(t *testing.T) {
+	clock := sitetest.NewClock()
+	opts := sitetest.FetcherOptions(clock)
+	opts.MaxHosts = 2
+	f := discovery.NewFetcher(opts)
+	sites := []string{sitetest.Serve(t, "comiccontrol").URL, sitetest.Serve(t, "cycle").URL}
+	for _, site := range sites {
+		if _, err := fetch(t, f, site+"/1.html"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The second was asked within --crawl-interval, so it has to be kept to space the
+	// next request. The first has gone quiet, so it makes room for the third.
+	third := sitetest.Serve(t, "comiccontrol").URL
+	if _, err := fetch(t, f, third+"/1.html"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Hosts(); got != 2 {
+		t.Errorf("hosts kept = %d, want 2", got)
+	}
+	clock.Advance(time.Minute)
+	if _, err := fetch(t, f, sitetest.Serve(t, "cycle").URL+"/1.html"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Hosts(); got != 1 {
+		t.Errorf("hosts kept once the others were idle = %d, want 1", got)
+	}
+}

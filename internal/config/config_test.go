@@ -193,6 +193,9 @@ func TestCatalogueRejected(t *testing.T) {
 		{"non-positive body limit", []string{db, base, svc, "--crawl-max-body=0"}, "crawl-max-body"},
 		{"non-positive interval", []string{db, base, svc, "--crawl-interval=0s"}, "crawl-interval"},
 		{"negative log history", []string{db, base, svc, "--log-history=-1"}, "log-history"},
+		{"a port that isn't one", []string{db, base, svc, "--crawl-ports=80,http"}, "crawl-ports"},
+		{"port zero", []string{db, base, svc, "--crawl-ports=0"}, "crawl-ports"},
+		{"no probes at all", []string{db, base, svc, "--probes-at-once=0"}, "probes-at-once"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,6 +212,30 @@ func TestCatalogueRejected(t *testing.T) {
 				t.Error("the error quoted the password")
 			}
 		})
+	}
+}
+
+func TestAllowedPorts(t *testing.T) {
+	for given, want := range map[string][]uint16{
+		"80,443":      {80, 443},
+		"80,any":      nil,
+		" 8080 , 80 ": {8080, 80},
+	} {
+		c := Catalogue{CrawlPorts: strings.Split(given, ",")}
+		if got := c.AllowedPorts(); !reflect.DeepEqual(got, want) {
+			t.Errorf("AllowedPorts(%q) = %v, want %v", given, got, want)
+		}
+	}
+	var c Catalogue
+	parser, err := kong.New(&c, kong.Vars{"version": "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parser.Parse([]string{"--database-url=postgres://localhost/andante", "--base-url=https://andante.example/", "--api-token=abc"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.AllowedPorts(); !reflect.DeepEqual(got, []uint16{80, 443}) || c.ProbesAtOnce != 4 {
+		t.Errorf("defaults: ports %v, probes at once %d", got, c.ProbesAtOnce)
 	}
 }
 

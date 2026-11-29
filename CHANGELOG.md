@@ -15,6 +15,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A request forwarded by a proxy that isn't in `--trusted-proxies` is logged (once an hour) and
   counted in `andante_untrusted_forwarded_requests_total`, with an example alert, because behind
   such a proxy one person's wrong logins throttle everyone.
+- The crawler only connects to ports 80 and 443 unless `--crawl-ports` says otherwise (`any` for
+  tests and LANs), and forgets idle hosts once it knows a thousand, so its memory doesn't grow
+  without bound.
+- The catalogue runs at most `--probes-at-once` (4) probes and discoveries at once, and answers 429
+  past that.
 - An API token can be made with an expiry: `expires_at` on `POST /api-tokens`, or `andante api-token
   add --days`. Tokens without one work until revoked, as before.
 - When an admin requires two-factor, API tokens of people with a password who haven't set it up

@@ -66,8 +66,9 @@ Durations use Go's format (`500ms`, `5s`, `2m`) and must be positive.
 | `--base-url` | `ANDANTE_BASE_URL` | required | This instance's public URL, named in the `User-Agent` |
 | `--listen` | `ANDANTE_CATALOGUE_LISTEN` | `127.0.0.1:8082` | The API, `/healthz`, `/readyz` and `/metrics` |
 | `--write-timeout` | `ANDANTE_CATALOGUE_WRITE_TIMEOUT` | `60s` | Must be over 30s, because a held `/changes` request can last that long |
-
 | `--probe-timeout` | `ANDANTE_PROBE_TIMEOUT` | `5m` | Time allowed for a probe |
+| `--probes-at-once` | `ANDANTE_PROBES_AT_ONCE` | `4` | Probes and discoveries that can run at once, for everyone. Past it, the answer is 429, and `andante_catalogue_probes_refused_total` counts it |
+| `--crawl-ports` | `ANDANTE_CRAWL_PORTS` | `80,443` | Ports the crawler may connect to, or `any`. Applies after redirects too. A test or a site on a LAN usually needs `any` along with `--crawl-allow-private` |
 
 It also takes `--log-format`, `--log-level`, `--log-history`, `--read-header-timeout`, `--read-timeout`,
 `--idle-timeout`, `--shutdown-timeout` and `--readiness-timeout`, as above. How the crawl settings
