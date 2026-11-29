@@ -342,18 +342,14 @@ func (s *site) login(w http.ResponseWriter, r *http.Request) {
 		s.tooMany(w, loginPage, wait)
 		return
 	}
-	if wait := s.throttle.AccountWait(name, now); wait > 0 {
-		known := false
-		if user, err := s.opts.Store.GetUserByName(ctx, name); err == nil {
-			if known, err = s.opts.Store.HasLoggedInFrom(ctx, user.ID, client.IP, now); err != nil {
-				s.fail(w, err)
-				return
-			}
-		}
-		if !known {
-			s.tooMany(w, loginPage, wait)
-			return
-		}
+	wait, err := s.strangerWait(ctx, name, client.IP, now)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if wait > 0 {
+		s.tooMany(w, loginPage, wait)
+		return
 	}
 
 	user, ok, err := s.checkPassword(ctx, name, r.PostForm.Get("password"))
@@ -377,6 +373,27 @@ func (s *site) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startSession(w, r, user.ID, user.Name)
+}
+
+// strangerWait is the limit on guessing at one account from many addresses. An
+// address the person has logged in from before skips it.
+func (s *site) strangerWait(ctx context.Context, name, ip string, now time.Time) (time.Duration, error) {
+	wait := s.throttle.AccountWait(name, now)
+	if wait == 0 {
+		return 0, nil
+	}
+	user, err := s.opts.Store.GetUserByName(ctx, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return wait, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	known, err := s.opts.Store.HasLoggedInFrom(ctx, user.ID, ip, now)
+	if err != nil || known {
+		return 0, err
+	}
+	return wait, nil
 }
 
 // endOldSession ends the session a login was given, so that an ID someone planted

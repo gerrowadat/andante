@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gerrowadat/andante/internal/buildinfo"
@@ -117,9 +118,9 @@ func Build(in Input) (Feed, error) {
 	f := Feed{
 		ID:    tag,
 		Title: in.Source.Title + " — " + in.Read.Name,
-		Description: "A paced replay of " + in.Source.Title + ", from " + in.Source.HomeUrl +
+		Description: "A paced replay of " + in.Source.Title + from(webOnly(in.Source.HomeUrl)) +
 			". This feed is not the publisher's." + paceSentence(in.Pace),
-		HomeURL:   in.Source.HomeUrl,
+		HomeURL:   webOnly(in.Source.HomeUrl),
 		Author:    in.Source.Title,
 		Updated:   in.Read.CreatedAt,
 		Generator: "andante",
@@ -128,7 +129,7 @@ func Build(in Input) (Feed, error) {
 		Items:     make([]Item, 0, len(in.Entries)),
 	}
 	if in.Source.ImageUrl != nil {
-		f.Image = *in.Source.ImageUrl
+		f.Image = webOnly(*in.Source.ImageUrl)
 	}
 	if author := text(extra, "itunes:author"); author != "" {
 		f.Author = author
@@ -149,8 +150,9 @@ func Build(in Input) (Feed, error) {
 			item.Title = *entry.Title
 		}
 		if entry.Url != nil {
-			item.Link = *entry.Url
+			item.Link = webOnly(*entry.Url)
 		}
+		entry.Images = webOnlyAll(entry.Images)
 		context := ItemContext{Read: in.Read, Entry: entry, Role: in.Role, Token: in.Token, BaseURL: in.BaseURL}
 		for _, d := range decorators {
 			if d.Applies(entry) {
@@ -160,6 +162,34 @@ func Build(in Input) (Feed, error) {
 		f.Items = append(f.Items, item)
 	}
 	return f, nil
+}
+
+// webOnly keeps a URL that leads to the web, and drops anything else. Every URL in an
+// entry comes from someone else's page or feed, and a javascript: or data: link in a
+// feed is an attack on whoever reads it.
+func webOnly(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return raw
+}
+
+func webOnlyAll(urls []string) []string {
+	var kept []string
+	for _, raw := range urls {
+		if webOnly(raw) != "" {
+			kept = append(kept, raw)
+		}
+	}
+	return kept
+}
+
+func from(home string) string {
+	if home == "" {
+		return ""
+	}
+	return ", from " + home
 }
 
 func paceSentence(pace string) string {

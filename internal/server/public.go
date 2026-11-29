@@ -55,6 +55,9 @@ const pagePolicy = "default-src 'none'; style-src 'self'; img-src data:; base-ur
 // buttons.
 const feedPagePolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; frame-ancestors 'none'"
 
+// feedPolicy is the Content-Security-Policy of a feed itself, which is never a page.
+const feedPolicy = "default-src 'none'; sandbox"
+
 // PublicOptions configure the public listener's feed routes.
 type PublicOptions struct {
 	Store       *store.Store
@@ -216,6 +219,10 @@ func (p *public) serveFeed(w http.ResponseWriter, r *http.Request) {
 
 	etag := feedETag(read.ID, view.Position, segment, token.Role, format.Name)
 	w.Header().Set("ETag", etag)
+	// A feed carries other people's HTML. Readers ignore these, and a browser that
+	// opens the feed gets nothing it can run.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", feedPolicy)
 	w.Header().Set("Cache-Control", cacheControl(view.NextRelease, now))
 	if matches(r.Header.Get("If-None-Match"), etag) {
 		p.served(token, label, http.StatusNotModified)

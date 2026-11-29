@@ -125,8 +125,13 @@ because they're random and a slow hash buys nothing, and each is marked used in 
 
 Between the password and the code, the browser holds a cookie sealed with `--secret` that says who
 got their password right, good for 10 minutes. Nothing is stored, and the session only exists once
-the code is right. A wrong code counts against the same throttle as a wrong password, so guessing a
-million codes goes no faster than guessing a password.
+the code is right. A wrong code counts against the same throttle as a wrong password, including the
+limit on the account from anywhere, so guessing a million codes goes no faster than guessing a
+password, from one address or from many.
+
+Pages that ask a logged-in person for their password or a code again, to change the password or turn
+two-factor off, count wrong answers against the same throttle. Otherwise a stolen session cookie
+could be used to guess the code that turns two-factor off.
 
 An admin can require two-factor. Someone logged in with a password who hasn't set it up is sent to
 set it up, and every other page refuses them until they have. That's checked on every request, in

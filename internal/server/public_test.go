@@ -202,6 +202,9 @@ func TestFormats(t *testing.T) {
 		if got := resp.Header.Get("Content-Type"); got != contentType {
 			t.Errorf("%s: Content-Type = %q", extension, got)
 		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Content-Security-Policy") != feedPolicy {
+			t.Errorf("%s: a browser that opens it isn't kept from running it: %v", extension, resp.Header)
+		}
 		if len(parse(t, body).Items) != 3 {
 			t.Errorf("%s: wrong items", extension)
 		}

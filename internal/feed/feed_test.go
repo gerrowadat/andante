@@ -350,3 +350,37 @@ func TestOPMLRoundTrip(t *testing.T) {
 		t.Errorf("outlines = %+v", outlines)
 	}
 }
+
+func TestOnlyWebURLsReachAFeed(t *testing.T) {
+	hostile := "javascript:alert(document.cookie)"
+	src := source(kindEpisode)
+	src.HomeUrl, src.ImageUrl = hostile, ptr("data:image/svg+xml,<svg/onload=alert(1)>")
+	entry := db.Entry{
+		ID: 1, Kind: kindEpisode, Url: ptr(" JavaScript:alert(1)"), Images: []string{hostile, "https://publisher.example/ok.png"},
+		Enclosures: []byte(`[{"url":"javascript:alert(1)","type":"audio/mpeg"},{"url":"https://cdn.publisher.example/ok.mp3","type":"audio/mpeg"}]`),
+		Extra:      []byte(`{"itunes:image":"javascript:alert(1)","podcast:transcript":{"url":"javascript:alert(1)","type":"text/vtt"}}`),
+	}
+	f, err := Build(Input{Read: read(), Source: src, Role: RoleOwner, Token: raw, BaseURL: baseURL,
+		Entries: []reads.ReleasedEntry{{Entry: entry, At: released}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.HomeURL != "" || f.Image != "" {
+		t.Errorf("home %q, image %q", f.HomeURL, f.Image)
+	}
+	item := f.Items[0]
+	if item.Link != "" || item.Image != "" || len(item.Enclosures) != 1 {
+		t.Errorf("link %q, image %q, enclosures %+v", item.Link, item.Image, item.Enclosures)
+	}
+	for _, format := range []string{"atom", "rss", "json"} {
+		ft, _ := FormatFor(format)
+		body, err := ft.Render(f, URL(baseURL, raw, format))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lower := strings.ToLower(string(body))
+		if strings.Contains(lower, "javascript:") || strings.Contains(lower, "data:image") {
+			t.Errorf("%s keeps a hostile URL:\n%s", format, body)
+		}
+	}
+}

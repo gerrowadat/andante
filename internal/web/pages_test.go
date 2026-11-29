@@ -643,6 +643,14 @@ func TestTheAccountPage(t *testing.T) {
 		t.Errorf("logging in with the new password: %d", got.status)
 	}
 
+	// A stolen session can't be used to guess the password. Three wrong tries are free.
+	for range 4 {
+		f.post(t, alice, "/account/password", url.Values{"current": {"wrong"}, "password": {"a third long phrase"}})
+	}
+	if got := f.post(t, alice, "/account/password", url.Values{"current": {"another long phrase"}, "password": {"a third long phrase"}}); got.status != http.StatusTooManyRequests || got.header.Get("Retry-After") == "" {
+		t.Errorf("guessing the current password: %d", got.status)
+	}
+
 	made := f.post(t, alice, "/account/tokens", url.Values{"label": {"laptop"}})
 	if made.status != http.StatusOK || !strings.Contains(made.body, "only shown once") {
 		t.Fatalf("make a token: %d %s", made.status, made.body)

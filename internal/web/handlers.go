@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -1129,14 +1130,36 @@ func (s *site) account(w http.ResponseWriter, r *http.Request, v visitor) {
 	s.showAccount(w, r, v, http.StatusOK, "", "", "")
 }
 
+// recheckThrottled refuses, for a while, someone who keeps getting their own password or
+// code wrong on a page that asks for it again, so that a stolen session can't be used
+// to guess at either. It shares the login's count for the address and the account.
+func (s *site) recheckThrottled(w http.ResponseWriter, r *http.Request, v visitor) bool {
+	wait := s.throttle.Wait(s.opts.Clients.IP(r), v.session.Name, s.opts.Now())
+	if wait <= 0 {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	s.showAccount(w, r, v, http.StatusTooManyRequests, "Too many tries. Wait a bit and try again.", "", "")
+	return true
+}
+
+// recheckFailed counts a wrong password or code given while logged in.
+func (s *site) recheckFailed(r *http.Request, v visitor) {
+	s.throttle.Failed(s.opts.Clients.IP(r), v.session.Name, s.opts.Now())
+}
+
 func (s *site) changePassword(w http.ResponseWriter, r *http.Request, v visitor) {
 	ctx := r.Context()
+	if s.recheckThrottled(w, r, v) {
+		return
+	}
 	_, ok, err := s.checkPassword(ctx, v.session.Name, r.PostForm.Get("current"))
 	if err != nil {
 		http.Error(w, "too busy; try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
 	if !ok {
+		s.recheckFailed(r, v)
 		s.audit(ctx, v.session.Name, "password.change.failed", "", s.client(r))
 		s.showAccount(w, r, v, http.StatusUnauthorized, "That isn't your current password.", "", "")
 		return
