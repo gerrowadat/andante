@@ -10,6 +10,9 @@ Give andante the site's address, and it works out the rest:
 andante source discover https://comic.example/
 ```
 
+Anyone with an account can add a site, up to 20 a day, unless an admin has changed that with
+`andante settings set --who-can-add-sources` or `--source-limit` (see [the API](api.md#who-sees-what)).
+
 It looks for a feed the page links to, then tries common paths such as `/feed` and `/rss.xml`, and
 checks whether the feed holds the whole archive. If it doesn't, it looks for a `?paged=` feed. If the
 page links to the first page, crawling from there is a candidate too, ahead of a feed that's short.

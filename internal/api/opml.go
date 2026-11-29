@@ -54,6 +54,9 @@ func (h *handler) ImportOPML(ctx context.Context, r gen.ImportOPMLRequestObject)
 	if err != nil {
 		return nil, invalidRequest("this is not an OPML document")
 	}
+	if err := h.app.CanAddSources(ctx, actorOf(ctx)); err != nil {
+		return nil, addingError(err)
+	}
 
 	results := make([]client.OPMLOutlineResult, 0, len(outlines))
 	inFile := map[string]bool{}
@@ -110,7 +113,7 @@ func (h *handler) importOutline(ctx context.Context, outline feed.Outline, resul
 		if attempt > 1 {
 			slug += "-" + strconv.Itoa(attempt)
 		}
-		created, err := h.app.CreateSource(ctx, replica.SourceCreate{
+		created, err := h.app.CreateSource(ctx, actorOf(ctx), replica.SourceCreate{
 			SourceCreate: client.SourceCreate{Slug: slug, Title: title, HomeURL: home, DefaultKind: client.Article, Config: config},
 			State:        statePaused,
 		})
@@ -118,6 +121,9 @@ func (h *handler) importOutline(ctx context.Context, outline feed.Outline, resul
 		switch {
 		case err == nil:
 			result.Status, result.SourceID = client.OPMLOutlineResultStatusCreated, &created.ID
+			return
+		case errors.Is(err, store.ErrSourceLimit):
+			invalid(err.Error())
 			return
 		case !errors.As(err, &p):
 			invalid("the source could not be saved")

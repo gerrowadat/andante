@@ -18,6 +18,7 @@ import (
 
 	"github.com/gerrowadat/andante/internal/app"
 	"github.com/gerrowadat/andante/internal/replica"
+	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/pkg/client"
 )
 
@@ -132,6 +133,10 @@ func (j *jobs) finish(id string, result []client.Candidate, failed string) {
 }
 
 func (s *site) showAdd(w http.ResponseWriter, _ *http.Request, v visitor) {
+	if !v.session.CanAddSources {
+		s.show(w, v, http.StatusForbidden, addView, pageData{Title: "Add a site", Error: "Only an admin can add sites here."})
+		return
+	}
 	s.show(w, v, http.StatusOK, addView, pageData{Title: "Add a site"})
 }
 
@@ -152,7 +157,11 @@ func (s *site) startAdd(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.show(w, v, http.StatusUnprocessableEntity, addView, pageData{Title: "Add a site", Error: "That isn't a web address."})
 		return
 	}
-	end, err := s.opts.App.StartLook(v.actor)
+	end, err := s.opts.App.StartLook(r.Context(), v.actor)
+	if errors.Is(err, app.ErrCantAddSources) {
+		s.show(w, v, http.StatusForbidden, addView, pageData{Title: "Add a site", Error: "Only an admin can add sites here."})
+		return
+	}
 	if err != nil {
 		s.show(w, v, http.StatusTooManyRequests, addView, pageData{Title: "Add a site", Error: "You're looking at enough sites already. Wait for one to finish."})
 		return
@@ -342,7 +351,7 @@ func (s *site) addCandidate(w http.ResponseWriter, r *http.Request, v visitor) {
 		http.Redirect(w, r, "/sources/"+strconv.FormatInt(existing, 10), http.StatusSeeOther)
 		return
 	}
-	created, err := s.opts.App.CreateSourceNamed(r.Context(), replica.SourceCreate{SourceCreate: client.SourceCreate{
+	created, err := s.opts.App.CreateSourceNamed(r.Context(), v.actor, replica.SourceCreate{SourceCreate: client.SourceCreate{
 		Title: c.Title, HomeURL: c.HomeURL, DefaultKind: c.DefaultKind, Config: c.Config,
 	}})
 	var duplicate *app.ErrDuplicate
@@ -350,7 +359,14 @@ func (s *site) addCandidate(w http.ResponseWriter, r *http.Request, v visitor) {
 		http.Redirect(w, r, "/sources/"+strconv.FormatInt(duplicate.SourceID, 10), http.StatusSeeOther)
 		return
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, app.ErrCantAddSources):
+		s.show(w, v, http.StatusForbidden, addView, pageData{Title: "Add a site", Error: "Only an admin can add sites here."})
+		return
+	case errors.Is(err, store.ErrSourceLimit):
+		s.show(w, v, http.StatusTooManyRequests, addView, pageData{Title: "Add a site", Error: "You've added as many sites as you can today. Try again tomorrow."})
+		return
+	case err != nil:
 		s.show(w, v, http.StatusUnprocessableEntity, addView, pageData{Title: "Add a site", Error: didntWork(err)})
 		return
 	}

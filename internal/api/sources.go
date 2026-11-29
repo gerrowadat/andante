@@ -89,10 +89,22 @@ func sourceError(err error) error {
 	return err
 }
 
+// addingError turns a refusal to add a source, or to look at a site to add, into its
+// problem.
+func addingError(err error) error {
+	switch {
+	case errors.Is(err, app.ErrCantAddSources):
+		return forbidden(err.Error())
+	case errors.Is(err, store.ErrSourceLimit), errors.Is(err, app.ErrLookingEnough):
+		return newProblem(http.StatusTooManyRequests, httpapi.TypeBlank, err.Error())
+	}
+	return err
+}
+
 func (h *handler) CreateSource(ctx context.Context, r gen.CreateSourceRequestObject) (gen.CreateSourceResponseObject, error) {
-	created, err := h.app.CreateSource(ctx, replica.SourceCreate{SourceCreate: *r.Body})
+	created, err := h.app.CreateSource(ctx, actorOf(ctx), replica.SourceCreate{SourceCreate: *r.Body})
 	if err != nil {
-		return nil, err
+		return nil, addingError(err)
 	}
 	return gen.CreateSource201JSONResponse(created), nil
 }
@@ -135,9 +147,9 @@ func (h *handler) RequestCrawl(ctx context.Context, r gen.RequestCrawlRequestObj
 }
 
 func (h *handler) CreateDiscovery(ctx context.Context, r gen.CreateDiscoveryRequestObject) (gen.CreateDiscoveryResponseObject, error) {
-	end, err := h.app.StartLook(actorOf(ctx))
+	end, err := h.app.StartLook(ctx, actorOf(ctx))
 	if err != nil {
-		return nil, newProblem(http.StatusTooManyRequests, httpapi.TypeBlank, err.Error())
+		return nil, addingError(err)
 	}
 	defer end()
 	result, err := h.catalogue.Discover(ctx, *r.Body)
@@ -148,9 +160,9 @@ func (h *handler) CreateDiscovery(ctx context.Context, r gen.CreateDiscoveryRequ
 }
 
 func (h *handler) CreateProbe(ctx context.Context, r gen.CreateProbeRequestObject) (gen.CreateProbeResponseObject, error) {
-	end, err := h.app.StartLook(actorOf(ctx))
+	end, err := h.app.StartLook(ctx, actorOf(ctx))
 	if err != nil {
-		return nil, newProblem(http.StatusTooManyRequests, httpapi.TypeBlank, err.Error())
+		return nil, addingError(err)
 	}
 	defer end()
 	result, err := h.catalogue.Probe(ctx, *r.Body)

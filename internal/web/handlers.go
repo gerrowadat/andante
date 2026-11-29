@@ -862,6 +862,11 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 		s.fail(w, err)
 		return
 	}
+	sources, err := s.opts.Store.GetSourceSettings(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	policy, err := s.opts.Store.GetPasswordPolicy(r.Context())
 	if err != nil {
 		s.fail(w, err)
@@ -878,6 +883,8 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 		RequireTwoFactor bool
 		UsersInvite      bool
 		InviteLimit      int32
+		UsersAddSources  bool
+		SourceLimit      int32
 		Policy           password.Policy
 		Shortest, Most   int
 		Kinds            int
@@ -886,6 +893,7 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 	}{
 		Theme: current, Themes: theme.MustBuiltin().All(),
 		Invite: invite, RequireTwoFactor: required, UsersInvite: invites.Who == store.InvitesByUsers, InviteLimit: invites.Limit,
+		UsersAddSources: sources.Who == store.SourcesByUsers, SourceLimit: sources.Limit,
 		Policy: policy, Shortest: password.Shortest, Most: password.MaxLength, Kinds: password.Kinds,
 	}
 	for _, u := range users {

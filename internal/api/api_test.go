@@ -2418,3 +2418,71 @@ func TestOnePersonCanOnlyLookAtSoManySitesAtOnce(t *testing.T) {
 		t.Errorf("a probe once the others finished: %d", got)
 	}
 }
+
+func TestWhoCanAddSourcesAndHowMany(t *testing.T) {
+	f := newFixture(t)
+	_, pat := storetest.User(t, f.store, "pat", false)
+	source := func(token, slug string) (*http.Response, string) {
+		return f.do(t, "POST", "/api/v1/sources", "application/json",
+			`{"slug":"`+slug+`","title":"`+slug+`","home_url":"https://`+slug+`.example/","default_kind":"article","config":{"strategy":"feed","feed_url":"https://`+slug+`.example/rss"}}`, token)
+	}
+	settings := func(patch string) client.Settings {
+		t.Helper()
+		resp, body := f.do(t, "PATCH", "/api/v1/settings", "application/merge-patch+json", patch, f.token)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("settings %s: %d %s", patch, resp.StatusCode, body)
+		}
+		var s client.Settings
+		if err := json.Unmarshal([]byte(body), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	if s := settings(`{}`); s.WhoCanAddSources != client.WhoCanAddSourcesUsers || s.SourceLimit != 20 {
+		t.Errorf("to start with: %s, %d", s.WhoCanAddSources, s.SourceLimit)
+	}
+	if s := settings(`{"source_limit":1}`); s.SourceLimit != 1 {
+		t.Errorf("limit = %d", s.SourceLimit)
+	}
+	if resp, body := source(pat, "first"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("pat's first: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := source(pat, "second"); resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "as many sources") {
+		t.Errorf("pat's second in a day: %d %s", resp.StatusCode, body)
+	}
+	// A refused one doesn't count, and a failed one gives its place back.
+	if resp, _ := source(f.token, "admins-have-no-limit"); resp.StatusCode != http.StatusCreated {
+		t.Errorf("an admin's: %d", resp.StatusCode)
+	}
+	settings(`{"source_limit":2}`)
+	if resp, _ := source(pat, "first"); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a slug that's taken: %d", resp.StatusCode)
+	}
+	const opml = `<?xml version="1.0"?><opml version="2.0"><body>
+<outline title="One" xmlUrl="https://one.example/feed"/><outline title="Two" xmlUrl="https://two.example/feed"/></body></opml>`
+	resp, body := f.do(t, "POST", "/api/v1/imports/opml", "text/x-opml", opml, pat)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"created"`) || !strings.Contains(body, "as many sources") {
+		t.Errorf("an import past the limit: %d %s", resp.StatusCode, body)
+	}
+
+	settings(`{"who_can_add_sources":"admins"}`)
+	if resp, body := source(pat, "third"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat, with admins only: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/probes", "application/json", `{"config":{"strategy":"feed","feed_url":"https://x.example/rss"}}`, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's probe, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/discoveries", "application/json", `{"url":"https://x.example/"}`, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's discovery, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/imports/opml", "text/x-opml", opml, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's import, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := source(f.token, "admins-still-can"); resp.StatusCode != http.StatusCreated {
+		t.Errorf("an admin's, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := f.do(t, "PATCH", "/api/v1/settings", "application/merge-patch+json", `{"who_can_add_sources":"everyone"}`, f.token); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a setting that isn't one: %d", resp.StatusCode)
+	}
+}

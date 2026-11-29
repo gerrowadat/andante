@@ -75,6 +75,17 @@ func (q *Queries) CountLiveSessions(ctx context.Context, arg CountLiveSessionsPa
 	return items, nil
 }
 
+const countSourceAdditions = `-- name: CountSourceAdditions :one
+SELECT count(*)::integer FROM source_additions WHERE user_id = $1
+`
+
+func (q *Queries) CountSourceAdditions(ctx context.Context, userID int64) (int32, error) {
+	row := q.db.QueryRow(ctx, countSourceAdditions, userID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteInvite = `-- name: DeleteInvite :execrows
 DELETE FROM invites WHERE id = $1 AND ($2::boolean OR created_by = $3)
 `
@@ -91,6 +102,29 @@ func (q *Queries) DeleteInvite(ctx context.Context, arg DeleteInviteParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSourceAddition = `-- name: DeleteSourceAddition :exec
+DELETE FROM source_additions WHERE id = $1
+`
+
+func (q *Queries) DeleteSourceAddition(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteSourceAddition, id)
+	return err
+}
+
+const forgetSourceAdditions = `-- name: ForgetSourceAdditions :exec
+DELETE FROM source_additions WHERE user_id = $1 AND at <= $2
+`
+
+type ForgetSourceAdditionsParams struct {
+	UserID int64
+	At     time.Time
+}
+
+func (q *Queries) ForgetSourceAdditions(ctx context.Context, arg ForgetSourceAdditionsParams) error {
+	_, err := q.db.Exec(ctx, forgetSourceAdditions, arg.UserID, arg.At)
+	return err
 }
 
 const getInvite = `-- name: GetInvite :one
@@ -161,7 +195,8 @@ const getLiveSession = `-- name: GetLiveSession :one
 SELECT s.id, s.user_id, s.last_seen_at, s.method, u.name, u.role, u.theme,
        (u.password_hash IS NOT NULL)::boolean AS has_password, (u.totp_enabled_at IS NOT NULL)::boolean AS has_totp,
        coalesce((SELECT require_totp FROM settings), false)::boolean AS require_totp,
-       coalesce((SELECT who_can_invite FROM settings), 'admins')::text AS who_can_invite
+       coalesce((SELECT who_can_invite FROM settings), 'admins')::text AS who_can_invite,
+       coalesce((SELECT who_can_add_sources FROM settings), 'users')::text AS who_can_add_sources
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND u.disabled_at IS NULL
   AND s.created_at > $2 AND s.last_seen_at > $3
@@ -174,17 +209,18 @@ type GetLiveSessionParams struct {
 }
 
 type GetLiveSessionRow struct {
-	ID           int64
-	UserID       int64
-	LastSeenAt   time.Time
-	Method       string
-	Name         string
-	Role         string
-	Theme        *string
-	HasPassword  bool
-	HasTotp      bool
-	RequireTotp  bool
-	WhoCanInvite string
+	ID               int64
+	UserID           int64
+	LastSeenAt       time.Time
+	Method           string
+	Name             string
+	Role             string
+	Theme            *string
+	HasPassword      bool
+	HasTotp          bool
+	RequireTotp      bool
+	WhoCanInvite     string
+	WhoCanAddSources string
 }
 
 func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) (GetLiveSessionRow, error) {
@@ -202,6 +238,7 @@ func (q *Queries) GetLiveSession(ctx context.Context, arg GetLiveSessionParams) 
 		&i.HasTotp,
 		&i.RequireTotp,
 		&i.WhoCanInvite,
+		&i.WhoCanAddSources,
 	)
 	return i, err
 }
@@ -222,6 +259,23 @@ func (q *Queries) GetPasswordPolicy(ctx context.Context) (GetPasswordPolicyRow, 
 	row := q.db.QueryRow(ctx, getPasswordPolicy)
 	var i GetPasswordPolicyRow
 	err := row.Scan(&i.PasswordMinLength, &i.PasswordNonLetters, &i.PasswordClasses)
+	return i, err
+}
+
+const getSourceSettings = `-- name: GetSourceSettings :one
+SELECT coalesce((SELECT who_can_add_sources FROM settings), 'users')::text AS who_can_add_sources,
+       coalesce((SELECT source_limit FROM settings), 20)::integer AS source_limit
+`
+
+type GetSourceSettingsRow struct {
+	WhoCanAddSources string
+	SourceLimit      int32
+}
+
+func (q *Queries) GetSourceSettings(ctx context.Context) (GetSourceSettingsRow, error) {
+	row := q.db.QueryRow(ctx, getSourceSettings)
+	var i GetSourceSettingsRow
+	err := row.Scan(&i.WhoCanAddSources, &i.SourceLimit)
 	return i, err
 }
 
@@ -390,6 +444,22 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (S
 	return i, err
 }
 
+const insertSourceAddition = `-- name: InsertSourceAddition :one
+INSERT INTO source_additions (user_id, at) VALUES ($1, $2) RETURNING id
+`
+
+type InsertSourceAdditionParams struct {
+	UserID int64
+	At     time.Time
+}
+
+func (q *Queries) InsertSourceAddition(ctx context.Context, arg InsertSourceAdditionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, insertSourceAddition, arg.UserID, arg.At)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const listAudit = `-- name: ListAudit :many
 SELECT id, at, who, action, target, ip FROM audit_log WHERE id > $1 ORDER BY id LIMIT $2
 `
@@ -550,6 +620,15 @@ func (q *Queries) LockInvite(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const lockUser = `-- name: LockUser :exec
+SELECT id FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockUser(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
 const revokeAllSessions = `-- name: RevokeAllSessions :exec
 UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL
 `
@@ -666,6 +745,24 @@ type SetPasswordPolicyParams struct {
 // The store has already checked the whole policy, so this writes all of it.
 func (q *Queries) SetPasswordPolicy(ctx context.Context, arg SetPasswordPolicyParams) error {
 	_, err := q.db.Exec(ctx, setPasswordPolicy, arg.PasswordMinLength, arg.PasswordNonLetters, arg.PasswordClasses)
+	return err
+}
+
+const setSourceSettings = `-- name: SetSourceSettings :exec
+INSERT INTO settings (who_can_add_sources, source_limit)
+VALUES (coalesce($1::text, 'users'), coalesce($2::integer, 20))
+ON CONFLICT (only_row) DO UPDATE SET
+    who_can_add_sources = coalesce($1::text, settings.who_can_add_sources),
+    source_limit = coalesce($2::integer, settings.source_limit)
+`
+
+type SetSourceSettingsParams struct {
+	WhoCanAddSources *string
+	SourceLimit      *int32
+}
+
+func (q *Queries) SetSourceSettings(ctx context.Context, arg SetSourceSettingsParams) error {
+	_, err := q.db.Exec(ctx, setSourceSettings, arg.WhoCanAddSources, arg.SourceLimit)
 	return err
 }
 

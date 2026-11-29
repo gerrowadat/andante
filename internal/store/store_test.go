@@ -17,7 +17,7 @@ import (
 	"github.com/gerrowadat/andante/internal/store/storetest"
 )
 
-const wantMigrations = 9
+const wantMigrations = 10
 
 func appliedMigrations(t *testing.T, s *store.Store) int {
 	t.Helper()

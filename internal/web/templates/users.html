@@ -34,6 +34,14 @@
   <button>Save</button>
 </form>
 <p class="muted">What a user invites is always a user. A place is one use left on one of their links, so a link for three people takes three. Admins have no limit. Make links on the <a href="{{root}}/invites">invites page</a>, and find whose invites let who in with the invited by column.</p>
+<h2>Adding sites</h2>
+<form method="post" action="{{root}}/users/source-settings">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label><input type="checkbox" name="users" value="1"{{if .UsersAddSources}} checked{{end}}> Everyone can add sites</label>
+  <label>Sites each, a day <input type="number" name="limit" value="{{.SourceLimit}}" min="0" max="10000"></label>
+  <button>Save</button>
+</form>
+<p class="muted">Adding a site points the crawler at it, and everyone here shares what's added. Admins have no limit. Without this, only admins can add sites, or look at them to add.</p>
 <h2>Passwords</h2>
 <form method="post" action="{{root}}/users/password-policy">
   <input type="hidden" name="csrf" value="{{$.CSRF}}">

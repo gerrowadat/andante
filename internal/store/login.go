@@ -35,6 +35,9 @@ type Session struct {
 	NeedsTOTP bool
 	// CanInvite means they can make invites.
 	CanInvite bool
+	// CanAddSources means they can add sources, as far as who can goes. They may still
+	// have used up today's.
+	CanAddSources bool
 	// Theme is the theme the user picked for the website, or empty to follow the site's.
 	Theme string
 }
@@ -96,9 +99,10 @@ func (s *Store) LookupSession(ctx context.Context, raw string, now time.Time) (S
 	return Session{
 		ID: row.ID, UserID: row.UserID, Name: row.Name, Role: row.Role, Method: row.Method,
 		HasPassword: row.HasPassword, HasTOTP: row.HasTotp,
-		NeedsTOTP: row.RequireTotp && row.Method == MethodPassword && !row.HasTotp,
-		CanInvite: row.Role == RoleAdmin || row.WhoCanInvite == InvitesByUsers,
-		Theme:     deref(row.Theme),
+		NeedsTOTP:     row.RequireTotp && row.Method == MethodPassword && !row.HasTotp,
+		CanInvite:     row.Role == RoleAdmin || row.WhoCanInvite == InvitesByUsers,
+		CanAddSources: row.Role == RoleAdmin || row.WhoCanAddSources == SourcesByUsers,
+		Theme:         deref(row.Theme),
 	}, nil
 }
 

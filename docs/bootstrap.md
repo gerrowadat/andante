@@ -88,6 +88,14 @@ places each:
 andante settings set --who-can-invite users --invite-limit 5
 ```
 
+Everyone can add sites to start with, up to 20 a day each. Adding one points the crawler at a site,
+and everyone shares what's added. On an instance open to the internet you might keep that to
+admins:
+
+```sh
+andante settings set --who-can-add-sources admins
+```
+
 ## Password Rules
 
 A new password needs 8 characters to start with, and at least one of them has to be something other

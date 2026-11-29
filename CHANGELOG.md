@@ -20,6 +20,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   without bound.
 - The catalogue runs at most `--probes-at-once` (4) probes and discoveries at once, and answers 429
   past that.
+- New settings `who_can_add_sources` (`users` or `admins`) and `source_limit` (20 a day) say who
+  can add sources and how many someone who isn't an admin can add in a day, OPML imports included.
+  With `admins`, the website hides adding a site from everyone else, and probes and discoveries
+  are refused too. They're on the users page, in `andante settings set` and in `PATCH /settings`.
 - One person can have three probes and discoveries running at once, over the API and the website
   together, as the website already allowed. Past that, the API answers 429.
 - An API token can be made with an expiry: `expires_at` on `POST /api-tokens`, or `andante api-token

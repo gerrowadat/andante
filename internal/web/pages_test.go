@@ -120,7 +120,7 @@ func (f *fixture) source(t *testing.T, title string) int64 {
 	if err := config.FromFeedConfig(client.FeedConfig{Strategy: client.Feed, FeedURL: "https://" + strings.ToLower(strings.ReplaceAll(title, " ", "")) + ".example/rss"}); err != nil {
 		t.Fatal(err)
 	}
-	created, err := f.stack.App.CreateSourceNamed(ctx, replica.SourceCreate{SourceCreate: client.SourceCreate{
+	created, err := f.stack.App.CreateSourceNamed(ctx, store.Actor{Admin: true, Name: "test"}, replica.SourceCreate{SourceCreate: client.SourceCreate{
 		Title: title, HomeURL: "https://comic.example/", DefaultKind: client.Page, Config: config,
 	}})
 	if err != nil {
@@ -547,6 +547,17 @@ func TestAddingASite(t *testing.T) {
 	if job == nil {
 		t.Fatalf("no candidate form: %s", found.body)
 	}
+	// Past the day's limit, it isn't added.
+	none, twenty := int32(0), int32(20)
+	if err := f.store.SetSourceSettings(t.Context(), nil, &none); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.post(t, alice, job[1], nil); got.status != http.StatusTooManyRequests || !strings.Contains(got.body, "as many sites as you can today") {
+		t.Errorf("adding past the limit: %d %s", got.status, got.body)
+	}
+	if err := f.store.SetSourceSettings(t.Context(), nil, &twenty); err != nil {
+		t.Fatal(err)
+	}
 	added := f.post(t, alice, job[1], nil)
 	if added.status != http.StatusSeeOther || !strings.HasSuffix(added.header.Get("Location"), "/track") {
 		t.Fatalf("add: %d %q %s", added.status, added.header.Get("Location"), added.body)
@@ -689,5 +700,41 @@ func TestTheReadPageShowsReleasesAsTheyHappen(t *testing.T) {
 	got := f.get(t, alice, "/reads/"+strconv.FormatInt(view.Read.ID, 10))
 	if !strings.Contains(got.body, "Saturdays at 09:00 (Europe/Dublin)") || !strings.Contains(got.body, "2 of 5") {
 		t.Errorf("the read's page: %s", got.body)
+	}
+}
+
+func TestAddingSitesFollowsTheSettings(t *testing.T) {
+	f := newFixture(t)
+	admin := f.person(t, "ada", true)
+	alice := f.person(t, "alice", false)
+
+	if page := f.get(t, alice, "/add"); page.status != http.StatusOK || !strings.Contains(page.body, `href="/add"`) {
+		t.Errorf("to start with, alice's add page: %d", page.status)
+	}
+	if got := f.post(t, admin, "/users/source-settings", url.Values{"limit": {"5"}}); got.status != http.StatusSeeOther {
+		t.Fatalf("admins only: %d %s", got.status, got.body)
+	}
+	settings, err := f.store.GetSourceSettings(t.Context())
+	if err != nil || settings != (store.SourceSettings{Who: store.SourcesByAdmins, Limit: 5}) {
+		t.Errorf("settings = %+v, %v", settings, err)
+	}
+	page := f.get(t, alice, "/add")
+	if page.status != http.StatusForbidden || strings.Contains(page.body, `href="/add"`) || strings.Contains(page.body, `action="/add"`) {
+		t.Errorf("alice's add page, with admins only: %d", page.status)
+	}
+	if got := f.post(t, alice, "/add", url.Values{"url": {"https://comic.example/"}}); got.status != http.StatusForbidden {
+		t.Errorf("alice looking at a site, with admins only: %d", got.status)
+	}
+	if page := f.get(t, admin, "/add"); page.status != http.StatusOK {
+		t.Errorf("an admin's add page: %d", page.status)
+	}
+	if page := f.get(t, admin, "/users"); !strings.Contains(page.body, `name="limit" value="5"`) {
+		t.Errorf("the users page doesn't show the limit")
+	}
+	if got := f.post(t, admin, "/users/source-settings", url.Values{"users": {"1"}, "limit": {"-1"}}); got.status != http.StatusUnprocessableEntity {
+		t.Errorf("a negative limit: %d", got.status)
+	}
+	if got := f.post(t, alice, "/users/source-settings", url.Values{"users": {"1"}, "limit": {"9"}}); got.status != http.StatusForbidden {
+		t.Errorf("alice changing the settings: %d", got.status)
 	}
 }
