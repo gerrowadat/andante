@@ -261,6 +261,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	}
 	misses := throttle.NewMisses(cfg.TokenMissLimit)
 	looks := throttle.NewRunning(app.LooksEach)
+	appMetrics := app.NewMetrics(reg)
 	apiHandler, err := api.New(api.Options{
 		Store:        st,
 		Catalogue:    catalogue,
@@ -269,6 +270,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Clients:      clients,
 		Misses:       misses,
 		Looks:        looks,
+		AppMetrics:   appMetrics,
 		BaseURL:      cfg.BaseURL,
 		Registry:     reg,
 		Logger:       logger,
@@ -287,7 +289,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	site := web.New(web.Options{
 		Store: st, Hasher: hasher, Clients: clients, BaseURL: cfg.BaseURL, PasswordLogin: cfg.PasswordLogin,
 		Registry: reg, Logger: logger, Now: now,
-		App:             &app.App{Store: st, Reads: readService, Catalogue: catalogue, Sync: syncer, Logger: logger, LogRing: logs, Looks: looks},
+		App:             &app.App{Store: st, Reads: readService, Catalogue: catalogue, Sync: syncer, Logger: logger, LogRing: logs, Looks: looks, Metrics: appMetrics},
 		DefaultTimezone: cfg.DefaultTimezone,
 		Box:             box,
 		OIDC:            oidcOptions(cfg),

@@ -162,7 +162,7 @@ func New(opts Options) http.Handler {
 		}, []string{"result"}),
 		inviteUses: promauto.With(opts.Registry).NewCounterVec(prometheus.CounterOpts{
 			Name: "andante_invite_uses_total",
-			Help: "Invites used, by result: ok, or refused when the link was used up, withdrawn or out of date.",
+			Help: "Invites used, by result: ok, refused when the link was used up, withdrawn or out of date, or held when the address has asked for too many that don't exist.",
 		}, []string{"result"}),
 	}
 	s.streams = newStreamMetrics(opts.Registry)
@@ -468,6 +468,7 @@ func (s *site) logout(w http.ResponseWriter, r *http.Request) {
 func (s *site) lookupInvite(w http.ResponseWriter, r *http.Request, raw string) (store.Invite, bool) {
 	ip, now := s.opts.Clients.IP(r), s.opts.Now()
 	if wait := s.opts.Misses.Wait(ip, now); wait > 0 {
+		s.inviteUses.WithLabelValues("held").Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		http.Error(w, "Too many links that don't work from here. Wait a bit and try again.", http.StatusTooManyRequests)
 		return store.Invite{}, false

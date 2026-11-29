@@ -2403,6 +2403,9 @@ func TestOnePersonCanOnlyLookAtSoManySitesAtOnce(t *testing.T) {
 	if got := probe(last); got != http.StatusTooManyRequests {
 		t.Errorf("one more probe: %d", got)
 	}
+	if got := counterWith(t, f.registry, "andante_adding_refused_total", map[string]string{"what": "look", "reason": "running"}); got != 1 {
+		t.Errorf("looks refused for running = %v, want 1", got)
+	}
 	resp, err := f.client.CreateDiscoveryWithResponse(ctx, client.DiscoveryRequest{URL: last.URL + "/"})
 	if err != nil || resp.StatusCode() != http.StatusTooManyRequests || !strings.Contains(string(resp.Body), "enough sites") {
 		t.Errorf("a discovery as well: %v %d %s", err, resp.StatusCode(), resp.Body)
@@ -2482,7 +2485,39 @@ func TestWhoCanAddSourcesAndHowMany(t *testing.T) {
 	if resp, _ := source(f.token, "admins-still-can"); resp.StatusCode != http.StatusCreated {
 		t.Errorf("an admin's, with admins only: %d", resp.StatusCode)
 	}
+	for _, c := range []struct {
+		what, reason string
+		want         float64
+	}{{"source", "daily_limit", 2}, {"source", "not_allowed", 1}, {"look", "not_allowed", 2}} {
+		if got := counterWith(t, f.registry, "andante_adding_refused_total", map[string]string{"what": c.what, "reason": c.reason}); got != c.want {
+			t.Errorf("refused %s for %s = %v, want %v", c.what, c.reason, got, c.want)
+		}
+	}
 	if resp, _ := f.do(t, "PATCH", "/api/v1/settings", "application/merge-patch+json", `{"who_can_add_sources":"everyone"}`, f.token); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("a setting that isn't one: %d", resp.StatusCode)
 	}
+}
+
+// counterWith reads a counter's series with exactly these labels, or 0.
+func counterWith(t *testing.T, reg *prometheus.Registry, name string, labels map[string]string) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+	series:
+		for _, m := range family.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if labels[l.GetName()] != l.GetValue() {
+					continue series
+				}
+			}
+			return m.GetCounter().GetValue()
+		}
+	}
+	return 0
 }

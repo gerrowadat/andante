@@ -124,8 +124,8 @@ func NewWith(t *testing.T, opts Options) *Stack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	looks := throttle.NewRunning(app.LooksEach)
-	s.App = &app.App{Store: s.Store, Reads: s.Reads, Catalogue: client, Sync: s.Sync, Logger: Logger(s.Logs), LogRing: s.Logs, Looks: looks}
+	looks, appMetrics := throttle.NewRunning(app.LooksEach), app.NewMetrics(s.Registry)
+	s.App = &app.App{Store: s.Store, Reads: s.Reads, Catalogue: client, Sync: s.Sync, Logger: Logger(s.Logs), LogRing: s.Logs, Looks: looks, Metrics: appMetrics}
 	var setup *bootstrap.Service
 	if opts.BootstrapToken != "" {
 		setup = bootstrap.New(bootstrap.Options{
@@ -137,7 +137,7 @@ func NewWith(t *testing.T, opts Options) *Stack {
 		opts.MissesPerHour = 1000
 	}
 	handler, err := api.New(api.Options{
-		Store: s.Store, Catalogue: client, Sync: s.Sync, Reads: s.Reads, Clients: clients, Misses: throttle.NewMisses(opts.MissesPerHour), Looks: looks,
+		Store: s.Store, Catalogue: client, Sync: s.Sync, Reads: s.Reads, Clients: clients, Misses: throttle.NewMisses(opts.MissesPerHour), Looks: looks, AppMetrics: appMetrics,
 		BaseURL:  "https://andante.example/",
 		Registry: s.Registry, Logger: Logger(s.Logs), ProbeTimeout: time.Minute, Bootstrap: setup, Logs: s.Logs,
 	})

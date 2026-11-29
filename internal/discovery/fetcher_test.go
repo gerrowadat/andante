@@ -18,6 +18,8 @@ import (
 
 	"github.com/gerrowadat/andante/internal/discovery"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func newFetcher(clock *sitetest.Clock) *discovery.Fetcher {
@@ -503,6 +505,8 @@ func TestIdleHostsAreForgotten(t *testing.T) {
 	clock := sitetest.NewClock()
 	opts := sitetest.FetcherOptions(clock)
 	opts.MaxHosts = 2
+	reg := prometheus.NewRegistry()
+	opts.Registry = reg
 	f := discovery.NewFetcher(opts)
 	sites := []string{sitetest.Serve(t, "comiccontrol").URL, sitetest.Serve(t, "cycle").URL}
 	for _, site := range sites {
@@ -525,5 +529,12 @@ func TestIdleHostsAreForgotten(t *testing.T) {
 	}
 	if got := f.Hosts(); got != 1 {
 		t.Errorf("hosts kept once the others were idle = %d, want 1", got)
+	}
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(`
+		# HELP andante_crawl_hosts_tracked Hosts the crawler keeps politeness state and robots.txt for.
+		# TYPE andante_crawl_hosts_tracked gauge
+		andante_crawl_hosts_tracked 1
+	`), "andante_crawl_hosts_tracked"); err != nil {
+		t.Error(err)
 	}
 }

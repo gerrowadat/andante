@@ -168,7 +168,8 @@ func Build(in Input) (Feed, error) {
 // entry comes from someone else's page or feed, and a javascript: or data: link in a
 // feed is an attack on whoever reads it.
 func webOnly(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return ""
 	}
@@ -178,8 +179,8 @@ func webOnly(raw string) string {
 func webOnlyAll(urls []string) []string {
 	var kept []string
 	for _, raw := range urls {
-		if webOnly(raw) != "" {
-			kept = append(kept, raw)
+		if web := webOnly(raw); web != "" {
+			kept = append(kept, web)
 		}
 	}
 	return kept

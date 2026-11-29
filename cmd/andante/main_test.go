@@ -480,11 +480,14 @@ func TestAPITokenCommands(t *testing.T) {
 	if issued := h.ok(t, "api-token", "add", "--label", "for a week", "--days", "7"); !strings.Contains(issued, "Expires:") {
 		t.Errorf("issued with --days = %s", issued)
 	}
+	if issued := h.ok(t, "api-token", "add", "--label", "a long time", "--days", "200000"); !strings.Contains(issued, "Expires:") {
+		t.Errorf("issued with a huge --days = %s", issued)
+	}
 	if r := h.run("api-token", "add", "--label", "never", "--days", "-1"); r.err == nil {
 		t.Error("accepted a negative --days")
 	}
 	golden(t, "api-token-list.txt", h.ok(t, "api-token", "list"))
-	if got := h.ok(t, "api-token", "rm", "3"); !strings.Contains(got, "revoked") {
+	if got := h.ok(t, "api-token", "rm", "4"); !strings.Contains(got, "revoked") {
 		t.Errorf("rm = %s", got)
 	}
 }

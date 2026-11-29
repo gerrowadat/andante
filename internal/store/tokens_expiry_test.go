@@ -18,7 +18,7 @@ func TestAnAPITokenStopsWorkingWhenItExpires(t *testing.T) {
 	actor, _ := storetest.User(t, s, "dave", false)
 	past, future := time.Now().Add(-time.Minute), time.Now().Add(time.Hour)
 
-	_, goneRaw, err := s.CreateAPIToken(ctx, actor, "gone", &past)
+	gone, goneRaw, err := s.CreateAPIToken(ctx, actor, "gone", &past)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,5 +50,9 @@ func TestAnAPITokenStopsWorkingWhenItExpires(t *testing.T) {
 				t.Errorf("revoking the last token that works, beside an expired one: %v", err)
 			}
 		}
+	}
+	// The expired one can always go, whatever's left.
+	if err := s.RevokeAPIToken(ctx, actor, gone.ID); err != nil {
+		t.Errorf("revoking an expired token: %v", err)
 	}
 }

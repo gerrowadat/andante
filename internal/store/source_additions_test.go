@@ -29,6 +29,9 @@ func TestSourceSettings(t *testing.T) {
 	if got, err := s.GetSourceSettings(ctx); err != nil || got != (store.SourceSettings{Who: store.SourcesByAdmins, Limit: 3}) {
 		t.Errorf("after changing = %+v, %v", got, err)
 	}
+	if tooMany := int32(store.MaxSourceLimit + 1); !errors.Is(s.SetSourceSettings(ctx, nil, &tooMany), store.ErrBadSourceSettings) {
+		t.Error("accepted a limit over MaxSourceLimit")
+	}
 	bad, negative := "everyone", int32(-1)
 	if err := s.SetSourceSettings(ctx, &bad, nil); !errors.Is(err, store.ErrBadSourceSettings) {
 		t.Errorf("a who that isn't one = %v", err)

@@ -158,11 +158,14 @@ func (s *site) startAdd(w http.ResponseWriter, r *http.Request, v visitor) {
 		return
 	}
 	end, err := s.opts.App.StartLook(r.Context(), v.actor)
-	if errors.Is(err, app.ErrCantAddSources) {
+	switch {
+	case errors.Is(err, app.ErrCantAddSources):
 		s.show(w, v, http.StatusForbidden, addView, pageData{Title: "Add a site", Error: "Only an admin can add sites here."})
 		return
-	}
-	if err != nil {
+	case err != nil && !errors.Is(err, app.ErrLookingEnough):
+		s.fail(w, err)
+		return
+	case err != nil:
 		s.show(w, v, http.StatusTooManyRequests, addView, pageData{Title: "Add a site", Error: "You're looking at enough sites already. Wait for one to finish."})
 		return
 	}

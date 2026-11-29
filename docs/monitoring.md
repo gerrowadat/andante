@@ -28,6 +28,7 @@ you create. Tokens and read IDs are never labels.
 | `andante_sync_last_success_timestamp_seconds` | | When the copy was last known to be current |
 | `andante_crawl_requests_total` | `source`, `status` | Requests to sites. `status` is the HTTP status, or `backoff`, `disallowed` or `error` |
 | `andante_crawl_duration_seconds` | | Time for a crawl pass |
+| `andante_crawl_hosts_tracked` | | Hosts the crawler keeps politeness state and robots.txt for. Idle ones are forgotten past 1000 |
 | `andante_entries_discovered_total` | `source` | Entries indexed |
 | `andante_source_state` | `source`, `state` | 1 for the state a source is in, 0 for the others |
 | `andante_probe_runs_total` | `result` | Probes run |
@@ -39,7 +40,8 @@ you create. Tokens and read IDs are never labels.
 | `andante_untrusted_forwarded_requests_total` | | Requests with `X-Forwarded-For` or `Forwarded` from a peer not in `--trusted-proxies` |
 | `andante_two_factor_codes_total` | `result` | Two-factor codes: `ok`, `recovery`, `wrong` or `reused` |
 | `andante_oidc_logins_total` | `result` | Logins with the OpenID provider: `ok`, `created`, `linked`, `refused` or `failed` |
-| `andante_invite_uses_total` | `result` | Invites used: `ok`, or `refused` when the link was used up, withdrawn or out of date |
+| `andante_invite_uses_total` | `result` | Invites used: `ok`, `refused` when the link was used up, withdrawn or out of date, or `held` when the address has asked for too many that don't exist (`--token-miss-limit`) |
+| `andante_adding_refused_total` | `what`, `reason` | Sources (`what="source"`) and looks at sites (`look`) refused: `not_allowed` by `who_can_add_sources`, `daily_limit` past `source_limit`, or `running` when someone already has three going |
 | `andante_sessions` | `method` | Live website sessions, by how they logged in: `password` or `oidc` |
 | `andante_web_streams` | `stream` | Open event streams to the website's pages: `discovery`, `source` or `read` |
 | `andante_web_stream_events_total` | `stream` | Events sent on those streams |

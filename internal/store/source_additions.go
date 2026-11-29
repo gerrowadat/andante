@@ -22,9 +22,12 @@ const (
 // SourceAdditionWindow is how far back the limit on adding sources counts.
 const SourceAdditionWindow = 24 * time.Hour
 
+// MaxSourceLimit is the most source_limit can be, as the API's schema says.
+const MaxSourceLimit = 10000
+
 var (
 	// ErrBadSourceSettings is a setting for adding sources that can't be.
-	ErrBadSourceSettings = errors.New("who can add sources is admins or users, and the limit is 0 or more")
+	ErrBadSourceSettings = errors.New("who can add sources is admins or users, and the limit is 0 to 10000")
 	// ErrSourceLimit is someone who has added as many sources as they can for now.
 	ErrSourceLimit = errors.New("you've added as many sources as you can for today")
 )
@@ -51,7 +54,7 @@ func (s *Store) SetSourceSettings(ctx context.Context, who *string, limit *int32
 	if who != nil && *who != SourcesByAdmins && *who != SourcesByUsers {
 		return fmt.Errorf("who can add sources is %q: %w", *who, ErrBadSourceSettings)
 	}
-	if limit != nil && *limit < 0 {
+	if limit != nil && (*limit < 0 || *limit > MaxSourceLimit) {
 		return fmt.Errorf("source limit %d: %w", *limit, ErrBadSourceSettings)
 	}
 	if err := s.queries.SetSourceSettings(ctx, db.SetSourceSettingsParams{WhoCanAddSources: who, SourceLimit: limit}); err != nil {

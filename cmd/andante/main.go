@@ -374,7 +374,7 @@ func (a *app) apiTokenCmd() *cobra.Command {
 				return errors.New("--days can't be negative")
 			}
 			if days > 0 {
-				expires := time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC()
+				expires := time.Now().AddDate(0, 0, days).UTC()
 				body.ExpiresAt = &expires
 			}
 			resp, err := a.client.CreateAPITokenWithResponse(cmd.Context(), body)

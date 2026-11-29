@@ -54,9 +54,10 @@ func (s *Store) ListAPITokens(ctx context.Context, actor Actor, after int64, lim
 	return tokens, nil
 }
 
-// RevokeAPIToken revokes one of a user's tokens. Revoking one already revoked
-// succeeds. It returns ErrLastToken for their last active token, which would lock
-// them out until someone ran andante-server user reset.
+// RevokeAPIToken revokes one of a user's tokens. Revoking one already revoked, or
+// expired, succeeds. It returns ErrLastToken for their last working token, which
+// would lock them out of the API. A token that will expire counts as working until
+// it does: someone who keeps only those makes a new one on the website.
 func (s *Store) RevokeAPIToken(ctx context.Context, actor Actor, id int64) error {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.queries.WithTx(tx)
@@ -69,6 +70,10 @@ func (s *Store) RevokeAPIToken(ctx context.Context, actor Actor, id int64) error
 		}
 		if token.RevokedAt != nil {
 			return nil
+		}
+		// One that has expired already works for nobody, so it's never the last.
+		if token.ExpiresAt != nil && !token.ExpiresAt.After(time.Now()) {
+			return q.RevokeAPIToken(ctx, id)
 		}
 		active, err := q.CountActiveAPITokens(ctx, actor.UserID)
 		if err != nil {

@@ -26,6 +26,8 @@ import (
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/pkg/client"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // Errors a caller turns into its own kind of refusal.
@@ -48,6 +50,28 @@ type App struct {
 	// Looks limits how many sites one person can be looking at to add, at once, over
 	// the website and the API together, so they share one. It's required.
 	Looks *throttle.Running
+	// Metrics counts what's refused. The website and the API share one. Nil counts
+	// nothing.
+	Metrics *Metrics
+}
+
+// Metrics counts adding sources and looking at sites that was refused.
+type Metrics struct {
+	refused *prometheus.CounterVec
+}
+
+// NewMetrics registers the App's metrics.
+func NewMetrics(reg prometheus.Registerer) *Metrics {
+	return &Metrics{refused: promauto.With(reg).NewCounterVec(prometheus.CounterOpts{
+		Name: "andante_adding_refused_total",
+		Help: "Sources and looks at sites refused, by what (source or look) and why (not_allowed, daily_limit or running).",
+	}, []string{"what", "reason"})}
+}
+
+func (a *App) refused(what, reason string) {
+	if a.Metrics != nil {
+		a.Metrics.refused.WithLabelValues(what, reason).Inc()
+	}
 }
 
 // LooksEach is how many sites one person can be looking at at once, by default.
@@ -60,9 +84,13 @@ var ErrLookingEnough = errors.New("you're looking at enough sites already; wait 
 // Call end when it's done.
 func (a *App) StartLook(ctx context.Context, actor store.Actor) (end func(), err error) {
 	if err := a.CanAddSources(ctx, actor); err != nil {
+		if errors.Is(err, ErrCantAddSources) {
+			a.refused("look", "not_allowed")
+		}
 		return nil, err
 	}
 	if !a.Looks.Start(actor.UserID) {
+		a.refused("look", "running")
 		return nil, ErrLookingEnough
 	}
 	return func() { a.Looks.End(actor.UserID) }, nil
@@ -161,6 +189,9 @@ func (a *App) CanAddSources(ctx context.Context, actor store.Actor) error {
 // their limit for the day. Admins have no limit.
 func (a *App) CreateSource(ctx context.Context, actor store.Actor, create replica.SourceCreate) (client.Source, error) {
 	if err := a.CanAddSources(ctx, actor); err != nil {
+		if errors.Is(err, ErrCantAddSources) {
+			a.refused("source", "not_allowed")
+		}
 		return client.Source{}, err
 	}
 	var reserved int64
@@ -170,6 +201,9 @@ func (a *App) CreateSource(ctx context.Context, actor store.Actor, create replic
 			return client.Source{}, err
 		}
 		if reserved, err = a.Store.ReserveSourceAddition(ctx, actor, settings.Limit, time.Now()); err != nil {
+			if errors.Is(err, store.ErrSourceLimit) {
+				a.refused("source", "daily_limit")
+			}
 			return client.Source{}, err
 		}
 	}

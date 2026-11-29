@@ -368,6 +368,9 @@ func TestOnlyWebURLsReachAFeed(t *testing.T) {
 	if f.HomeURL != "" || f.Image != "" {
 		t.Errorf("home %q, image %q", f.HomeURL, f.Image)
 	}
+	if got := webOnly("  https://publisher.example/1 \n"); got != "https://publisher.example/1" {
+		t.Errorf("a URL with space around it = %q", got)
+	}
 	item := f.Items[0]
 	if item.Link != "" || item.Image != "" || len(item.Enclosures) != 1 {
 		t.Errorf("link %q, image %q, enclosures %+v", item.Link, item.Image, item.Enclosures)

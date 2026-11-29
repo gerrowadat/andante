@@ -56,6 +56,9 @@ type Options struct {
 	// Looks limits how many sites one person can be looking at at once. It's shared
 	// with the website. Nil makes one of its own.
 	Looks *throttle.Running
+	// AppMetrics counts refusals to add sources. It's shared with the website. Nil
+	// registers its own.
+	AppMetrics *app.Metrics
 	// Misses holds up an address that keeps presenting API tokens that don't exist. Nil
 	// makes one of its own.
 	Misses   *throttle.Misses
@@ -106,7 +109,7 @@ func New(opts Options) (http.Handler, error) {
 	}
 
 	h := &handler{
-		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs, Looks: opts.Looks},
+		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs, Looks: opts.Looks, Metrics: opts.AppMetrics},
 		store: opts.Store, catalogue: opts.Catalogue, sync: opts.Sync, reads: opts.Reads, clients: opts.Clients, misses: opts.Misses, baseURL: opts.BaseURL, logger: opts.Logger,
 		specJSON: specJSON, bootstrap: opts.Bootstrap,
 	}
@@ -120,6 +123,9 @@ func New(opts Options) (http.Handler, error) {
 	}
 	if h.app.Looks == nil {
 		h.app.Looks = throttle.NewRunning(app.LooksEach)
+	}
+	if h.app.Metrics == nil {
+		h.app.Metrics = app.NewMetrics(opts.Registry)
 	}
 
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{

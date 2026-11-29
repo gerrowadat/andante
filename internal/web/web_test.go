@@ -816,6 +816,17 @@ func TestAnAddressPresentingUnknownInvitesIsHeldUp(t *testing.T) {
 	if got := f.do(t, http.MethodGet, "/invite/"+raw, nil, away, ""); got.status != http.StatusTooManyRequests || got.header.Get("Retry-After") == "" {
 		t.Errorf("a good invite from the address that missed: %d", got.status)
 	}
+	if got, err := testutil.GatherAndCount(f.registry, "andante_invite_uses_total"); err != nil || got == 0 {
+		t.Fatalf("invite uses counted: %d, %v", got, err)
+	}
+	if err := testutil.GatherAndCompare(f.registry, strings.NewReader(`
+		# HELP andante_invite_uses_total Invites used, by result: ok, refused when the link was used up, withdrawn or out of date, or held when the address has asked for too many that don't exist.
+		# TYPE andante_invite_uses_total counter
+		andante_invite_uses_total{result="held"} 1
+		andante_invite_uses_total{result="refused"} 1
+	`), "andante_invite_uses_total"); err != nil {
+		t.Error(err)
+	}
 	if got := f.do(t, http.MethodGet, "/invite/"+raw, nil, home, ""); got.status != http.StatusOK {
 		t.Errorf("a good invite from elsewhere: %d", got.status)
 	}

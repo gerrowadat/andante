@@ -731,8 +731,10 @@ func TestAddingSitesFollowsTheSettings(t *testing.T) {
 	if page := f.get(t, admin, "/users"); !strings.Contains(page.body, `name="limit" value="5"`) {
 		t.Errorf("the users page doesn't show the limit")
 	}
-	if got := f.post(t, admin, "/users/source-settings", url.Values{"users": {"1"}, "limit": {"-1"}}); got.status != http.StatusUnprocessableEntity {
-		t.Errorf("a negative limit: %d", got.status)
+	for _, limit := range []string{"-1", "10001"} {
+		if got := f.post(t, admin, "/users/source-settings", url.Values{"users": {"1"}, "limit": {limit}}); got.status != http.StatusUnprocessableEntity {
+			t.Errorf("a limit of %s: %d", limit, got.status)
+		}
 	}
 	if got := f.post(t, alice, "/users/source-settings", url.Values{"users": {"1"}, "limit": {"9"}}); got.status != http.StatusForbidden {
 		t.Errorf("alice changing the settings: %d", got.status)

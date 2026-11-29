@@ -147,7 +147,9 @@ provider or only uses the API, isn't affected, as on the website.
 An API token can be given an expiry when it's made (`expires_at`, or `andante api-token add
 --days`). There's no default, because the command line and scripts are what tokens are for, and a
 token that stops working one day breaks them. Once expired, a token is as good as one that never
-existed, and it doesn't count as a token left when revoking the last one.
+existed. It can always be revoked, and it doesn't count as a working token when revoking the last
+one. A token that will expire does count, until it does: someone who keeps only those makes a new
+one on the website when they run out.
 
 ## OpenID Connect
 

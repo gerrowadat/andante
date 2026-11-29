@@ -102,7 +102,7 @@ func enclosures(entry db.Entry) []Enclosure {
 	_ = json.Unmarshal(entry.Enclosures, &all)
 	var out []Enclosure
 	for _, enclosure := range all {
-		if webOnly(enclosure.URL) != "" {
+		if enclosure.URL = webOnly(enclosure.URL); enclosure.URL != "" {
 			out = append(out, enclosure)
 		}
 	}

@@ -114,6 +114,7 @@ func serve(ctx context.Context, cfg config.Catalogue, logger *slog.Logger) error
 		MaxBody:      cfg.CrawlMaxBody,
 		AllowPrivate: cfg.CrawlAllowPrivate,
 		Ports:        cfg.AllowedPorts(),
+		Registry:     reg,
 	})
 	// The crawl and the API stop together: a crawl never holds up the API, and the API
 	// ending for any reason ends the crawl.
