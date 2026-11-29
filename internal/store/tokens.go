@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/jackc/pgx/v5"
@@ -25,13 +26,13 @@ const (
 	tokenLockID = 0x616e64616e7465
 )
 
-func insertAPIToken(ctx context.Context, q *db.Queries, userID int64, label string) (db.ApiToken, string, error) {
+func insertAPIToken(ctx context.Context, q *db.Queries, userID int64, label string, expires *time.Time) (db.ApiToken, string, error) {
 	raw, err := newToken()
 	if err != nil {
 		return db.ApiToken{}, "", err
 	}
 	hash := sha256.Sum256([]byte(raw))
-	token, err := q.InsertAPIToken(ctx, db.InsertAPITokenParams{UserID: userID, TokenHash: hash[:], Label: label})
+	token, err := q.InsertAPIToken(ctx, db.InsertAPITokenParams{UserID: userID, TokenHash: hash[:], Label: label, ExpiresAt: expires})
 	if err != nil {
 		return db.ApiToken{}, "", fmt.Errorf("insert API token: %w", err)
 	}
@@ -39,9 +40,9 @@ func insertAPIToken(ctx context.Context, q *db.Queries, userID int64, label stri
 }
 
 // CreateAPIToken stores a new token for a user and returns it with its raw value,
-// which exists nowhere else.
-func (s *Store) CreateAPIToken(ctx context.Context, actor Actor, label string) (db.ApiToken, string, error) {
-	return insertAPIToken(ctx, s.queries, actor.UserID, label)
+// which exists nowhere else. With expires, it stops working then.
+func (s *Store) CreateAPIToken(ctx context.Context, actor Actor, label string, expires *time.Time) (db.ApiToken, string, error) {
+	return insertAPIToken(ctx, s.queries, actor.UserID, label, expires)
 }
 
 // ListAPITokens returns up to limit of a user's tokens with IDs above after.
@@ -84,8 +85,13 @@ func (s *Store) RevokeAPIToken(ctx context.Context, actor Actor, id int64) error
 	return nil
 }
 
+// ErrNeedsTwoFactor is a good API token whose owner has to set up two-factor before
+// it can be used, because an admin requires it.
+var ErrNeedsTwoFactor = errors.New("two-factor is required, and this user hasn't set it up")
+
 // AuthenticateAPIToken returns who raw belongs to, if it's an active token of a user
-// who isn't disabled, and notes its use at most once a minute.
+// who isn't disabled, and notes its use at most once a minute. A token that hasn't
+// expired, of someone who has to set up two-factor first, is ErrNeedsTwoFactor.
 func (s *Store) AuthenticateAPIToken(ctx context.Context, raw string) (Actor, bool, error) {
 	hash := sha256.Sum256([]byte(raw))
 	token, err := s.queries.GetActiveAPITokenByHash(ctx, hash[:])
@@ -97,6 +103,9 @@ func (s *Store) AuthenticateAPIToken(ctx context.Context, raw string) (Actor, bo
 	}
 	if subtle.ConstantTimeCompare(token.TokenHash, hash[:]) != 1 {
 		return Actor{}, false, nil
+	}
+	if token.NeedsTotp {
+		return Actor{}, false, ErrNeedsTwoFactor
 	}
 	if err := s.queries.TouchAPIToken(ctx, token.ID); err != nil {
 		return Actor{}, false, fmt.Errorf("record API token use: %w", err)

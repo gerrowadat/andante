@@ -1075,9 +1075,9 @@ type sessionRow struct {
 }
 
 type apiTokenRow struct {
-	ID                int64
-	Label, Made, Used string
-	Revoked           bool
+	ID                         int64
+	Label, Made, Used, Expires string
+	Revoked, Expired           bool
 }
 
 func (s *site) showAccount(w http.ResponseWriter, r *http.Request, v visitor, status int, problem, notice, newToken string) {
@@ -1121,7 +1121,10 @@ func (s *site) showAccount(w http.ResponseWriter, r *http.Request, v visitor, st
 	}
 	for _, t := range tokens {
 		made := t.CreatedAt
-		data.Tokens = append(data.Tokens, apiTokenRow{ID: t.ID, Label: t.Label, Made: stamp(&made), Used: stamp(t.LastUsedAt), Revoked: t.RevokedAt != nil})
+		data.Tokens = append(data.Tokens, apiTokenRow{
+			ID: t.ID, Label: t.Label, Made: stamp(&made), Used: stamp(t.LastUsedAt), Expires: stamp(t.ExpiresAt),
+			Revoked: t.RevokedAt != nil, Expired: t.ExpiresAt != nil && !t.ExpiresAt.After(s.opts.Now()),
+		})
 	}
 	s.show(w, v, status, accountView, pageData{Title: "Your account", Error: problem, Notice: notice, Data: data})
 }
@@ -1213,7 +1216,7 @@ func (s *site) addAPIToken(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.showAccount(w, r, v, http.StatusUnprocessableEntity, "Give the token a label.", "", "")
 		return
 	}
-	_, raw, err := s.opts.Store.CreateAPIToken(r.Context(), v.actor, label)
+	_, raw, err := s.opts.Store.CreateAPIToken(r.Context(), v.actor, label, nil)
 	if err != nil {
 		s.fail(w, err)
 		return

@@ -138,8 +138,16 @@ could be used to guess the code that turns two-factor off.
 
 An admin can require two-factor. Someone logged in with a password who hasn't set it up is sent to
 set it up, and every other page refuses them until they have. That's checked on every request, in
-the same query that finds the session, so turning it on takes effect at once. It doesn't touch API
-tokens, which are their own credential.
+the same query that finds the session, so turning it on takes effect at once. The same goes for API
+tokens: a token belonging to someone with a password who hasn't set two-factor up gets a 403 saying
+so, until they have, on the website. Otherwise a token made before the requirement, or a stolen one,
+would carry on as if it had never been turned on. Someone without a password, who logs in with the
+provider or only uses the API, isn't affected, as on the website.
+
+An API token can be given an expiry when it's made (`expires_at`, or `andante api-token add
+--days`). There's no default, because the command line and scripts are what tokens are for, and a
+token that stops working one day breaks them. Once expired, a token is as good as one that never
+existed, and it doesn't count as a token left when revoking the last one.
 
 ## OpenID Connect
 

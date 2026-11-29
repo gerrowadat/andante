@@ -275,3 +275,56 @@ func TestRedeemingAnInviteWithAnIdentity(t *testing.T) {
 		t.Errorf("the invite was used up by a failure: %v", err)
 	}
 }
+
+func TestRequiringTwoFactorHoldsUpAPITokensOfPasswordUsersWithoutIt(t *testing.T) {
+	s := storetest.New(t)
+	ctx, now := t.Context(), time.Now()
+	token := func(name string, password, twoFactor bool) string {
+		t.Helper()
+		user, raw, err := s.CreateUser(ctx, name, store.RoleUser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if password {
+			if err := s.ChangePassword(ctx, user.ID, 0, "hash", now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if twoFactor {
+			if err := s.StartTOTP(ctx, user.ID, "secret-of-"+name); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.EnableTOTP(ctx, user.ID, 1, []string{"code"}, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return raw
+	}
+	tokens := map[string]string{
+		"plain":   token("plain", true, false),
+		"careful": token("careful", true, true),
+		"nopw":    token("nopw", false, false),
+	}
+	refused := func() map[string]bool {
+		out := map[string]bool{}
+		for name, raw := range tokens {
+			_, ok, err := s.AuthenticateAPIToken(ctx, raw)
+			switch {
+			case errors.Is(err, store.ErrNeedsTwoFactor):
+				out[name] = true
+			case err != nil || !ok:
+				t.Fatalf("%s: %v %v", name, ok, err)
+			}
+		}
+		return out
+	}
+	if got := refused(); len(got) != 0 {
+		t.Errorf("not required, refused %v", got)
+	}
+	if err := s.SetRequireTOTP(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := refused(); len(got) != 1 || !got["plain"] {
+		t.Errorf("required, refused %v, want only plain", got)
+	}
+}

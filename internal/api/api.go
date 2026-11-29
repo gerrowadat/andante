@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -192,6 +193,10 @@ func addressOf(ctx context.Context) string {
 
 func (h *handler) authenticate(ctx context.Context, token string) (bool, error) {
 	actor, ok, err := h.store.AuthenticateAPIToken(ctx, token)
+	if errors.Is(err, store.ErrNeedsTwoFactor) {
+		return false, newProblem(http.StatusForbidden, httpapi.TypeForbidden,
+			"two-factor is required here, and you haven't set it up; log in to the website to do that, and this token will work again")
+	}
 	if err == nil && !ok {
 		h.misses.Missed(addressOf(ctx), time.Now())
 	}

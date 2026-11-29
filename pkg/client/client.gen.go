@@ -580,7 +580,10 @@ func (e ListLogsParamsService) Valid() bool {
 
 // APIToken defines model for APIToken.
 type APIToken struct {
-	CreatedAt  time.Time                    `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt When the token stops working, or null if it never does.
+	ExpiresAt  nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
 	ID         int64                        `json:"id"`
 	Label      string                       `json:"label"`
 	LastUsedAt nullable.Nullable[time.Time] `json:"last_used_at,omitempty"`
@@ -589,7 +592,9 @@ type APIToken struct {
 
 // APITokenCreate defines model for APITokenCreate.
 type APITokenCreate struct {
-	Label string `json:"label"`
+	// ExpiresAt When the token stops working, which has to be in the future. Without it, it works until it's revoked.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Label     string     `json:"label"`
 }
 
 // APITokenList defines model for APITokenList.
@@ -938,9 +943,10 @@ type InviteSummaryRole string
 
 // IssuedAPIToken defines model for IssuedAPIToken.
 type IssuedAPIToken struct {
-	CreatedAt time.Time `json:"created_at"`
-	ID        int64     `json:"id"`
-	Label     string    `json:"label"`
+	CreatedAt time.Time                    `json:"created_at"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
+	ID        int64                        `json:"id"`
+	Label     string                       `json:"label"`
 
 	// Token The raw token, shown only here.
 	Token string `json:"token"`
@@ -2266,7 +2272,7 @@ type ClientInterface interface {
 
 	// CreateAPITokenWithBody Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2275,7 +2281,7 @@ type ClientInterface interface {
 
 	// CreateAPIToken Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2752,7 +2758,7 @@ func (c *Client) ListAPITokens(ctx context.Context, params *ListAPITokensParams,
 
 // CreateAPITokenWithBody Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2771,7 +2777,7 @@ func (c *Client) CreateAPITokenWithBody(ctx context.Context, contentType string,
 
 // CreateAPIToken Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6034,7 +6040,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAPITokenWithBodyWithResponse Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6043,7 +6049,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAPITokenWithResponse Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8726,7 +8732,7 @@ func (c *ClientWithResponses) ListAPITokensWithResponse(ctx context.Context, par
 
 // CreateAPITokenWithBodyWithResponse Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8741,7 +8747,7 @@ func (c *ClientWithResponses) CreateAPITokenWithBodyWithResponse(ctx context.Con
 
 // CreateAPITokenWithResponse Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -15,6 +15,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A request forwarded by a proxy that isn't in `--trusted-proxies` is logged (once an hour) and
   counted in `andante_untrusted_forwarded_requests_total`, with an example alert, because behind
   such a proxy one person's wrong logins throttle everyone.
+- An API token can be made with an expiry: `expires_at` on `POST /api-tokens`, or `andante api-token
+  add --days`. Tokens without one work until revoked, as before.
+- When an admin requires two-factor, API tokens of people with a password who haven't set it up
+  get 403 until they have, as their website sessions already did.
 - An address that keeps presenting feed URLs, invites or API tokens that don't exist is held up
   with 429 before the database lookup, past `--token-miss-limit` (600 an hour). The deploying guide
   says what's left for the proxy to limit.

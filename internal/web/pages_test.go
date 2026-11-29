@@ -249,7 +249,7 @@ func TestNobodyReachesSomeoneElsesThings(t *testing.T) {
 	if err != nil || len(tokens) != 1 {
 		t.Fatalf("alice's links: %v, %v", tokens, err)
 	}
-	apiToken, _, err := f.store.CreateAPIToken(ctx, alice.actor, "laptop")
+	apiToken, _, err := f.store.CreateAPIToken(ctx, alice.actor, "laptop", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +662,18 @@ func TestTheAccountPage(t *testing.T) {
 	if got := f.post(t, alice, "/account/tokens/"+strconv.FormatInt(tokens[0].ID, 10)+"/revoke", nil); got.status != http.StatusConflict {
 		t.Errorf("revoking the last API token: %d", got.status)
 	}
+
+	// A token made with an expiry, over the API, says when, and that it's run out.
+	past := f.clock().Add(-time.Minute)
+	if _, _, err := f.store.CreateAPIToken(ctx, alice.actor, "short-lived", &past); err != nil {
+		t.Fatal(err)
+	}
+	if page := f.get(t, alice, "/account"); !strings.Contains(page.body, ">expired<") || !strings.Contains(page.body, stampOf(past)) {
+		t.Errorf("an expired token on the account page: %s", page.body)
+	}
 }
+
+func stampOf(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 func TestTheReadPageShowsReleasesAsTheyHappen(t *testing.T) {
 	f := newFixture(t)

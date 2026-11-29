@@ -184,7 +184,7 @@ func (s *Store) CreateBootstrapAdmin(ctx context.Context, name string) (db.User,
 		if user, err = q.InsertUser(ctx, db.InsertUserParams{Name: name, Role: RoleAdmin}); err != nil {
 			return err
 		}
-		if _, raw, err = insertAPIToken(ctx, q, user.ID, "bootstrap"); err != nil {
+		if _, raw, err = insertAPIToken(ctx, q, user.ID, "bootstrap", nil); err != nil {
 			return err
 		}
 		if err := q.DeleteUnusedBootstrapInvites(ctx); err != nil {

@@ -2297,3 +2297,70 @@ func TestAnAddressPresentingUnknownTokensIsHeldUp(t *testing.T) {
 		t.Errorf("/version without a token: %d", got.StatusCode)
 	}
 }
+
+func TestAPITokenExpiry(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	past := time.Now().Add(-time.Minute)
+	refused, err := f.client.CreateAPITokenWithResponse(ctx, client.APITokenCreate{Label: "late", ExpiresAt: &past})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused.StatusCode() != http.StatusBadRequest || !strings.Contains(string(refused.Body), "future") {
+		t.Errorf("an expiry in the past: %d %s", refused.StatusCode(), refused.Body)
+	}
+
+	soon := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	created, err := f.client.CreateAPITokenWithResponse(ctx, client.APITokenCreate{Label: "for an hour", ExpiresAt: &soon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.JSON201 == nil {
+		t.Fatalf("create: %d %s", created.StatusCode(), created.Body)
+	}
+	if got, err := created.JSON201.ExpiresAt.Get(); err != nil || !got.Equal(soon) {
+		t.Errorf("expires_at = %v, %v", got, err)
+	}
+	list, err := f.client.ListAPITokensWithResponse(ctx, nil)
+	if err != nil || list.JSON200 == nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, token := range list.JSON200.Items {
+		if expires, _ := token.ExpiresAt.Get(); token.ID == created.JSON201.ID && !expires.Equal(soon) {
+			t.Errorf("listed expires_at = %v", expires)
+		}
+	}
+
+	// One that has run out is the same as one that never existed.
+	_, raw, err := f.store.CreateAPIToken(ctx, f.actor, "run out", &past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := f.do(t, "GET", "/api/v1/me", "", "", raw); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an expired token: %d", resp.StatusCode)
+	}
+}
+
+func TestRequiredTwoFactorHoldsUpAPITokens(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	user, raw, err := f.store.CreateUser(ctx, "pat", store.RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.ChangePassword(ctx, user.ID, 0, "hash", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetRequireTOTP(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := f.do(t, "GET", "/api/v1/me", "", "", raw)
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Content-Type") != problemJSON || !strings.Contains(body, "two-factor") {
+		t.Errorf("a password user without two-factor: %d %s", resp.StatusCode, body)
+	}
+	// The admin has no password in this fixture, so their token still works.
+	if resp, body := f.do(t, "GET", "/api/v1/me", "", "", f.token); resp.StatusCode != http.StatusOK {
+		t.Errorf("a user without a password: %d %s", resp.StatusCode, body)
+	}
+}

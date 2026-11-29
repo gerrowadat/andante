@@ -18,6 +18,7 @@ type ApiToken struct {
 	CreatedAt  time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	ExpiresAt  *time.Time
 }
 
 type AuditLog struct {

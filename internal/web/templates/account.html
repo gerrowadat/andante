@@ -46,10 +46,11 @@
 <p>For the <code>andante</code> command line, or anything else that uses the API.</p>
 {{with .NewToken}}<p class="note">Here's the new token. It's only shown once: <code>{{.}}</code></p>{{end}}
 <div class="overflow-auto"><table>
-<thead><tr><th>Label</th><th>Made</th><th>Last used</th><th></th></tr></thead>
+<thead><tr><th>Label</th><th>Made</th><th>Last used</th><th>Expires</th><th></th></tr></thead>
 <tbody>{{range .Tokens}}<tr>
   <td>{{.Label}}</td><td>{{.Made}}</td><td>{{with .Used}}{{.}}{{else}}<span class="muted">never</span>{{end}}</td>
-  <td>{{if .Revoked}}<span class="muted">revoked</span>{{else}}<form class="inline" method="post" action="{{root}}/account/tokens/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Revoke</button></form>{{end}}</td>
+  <td>{{with .Expires}}{{.}}{{else}}<span class="muted">never</span>{{end}}</td>
+  <td>{{if .Revoked}}<span class="muted">revoked</span>{{else if .Expired}}<span class="muted">expired</span>{{else}}<form class="inline" method="post" action="{{root}}/account/tokens/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Revoke</button></form>{{end}}</td>
 </tr>{{end}}</tbody>
 </table></div>
 <form method="post" action="{{root}}/account/tokens">

@@ -220,8 +220,8 @@ func TestTwoServersShareOneDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied != 8 {
-		t.Errorf("recorded %d migrations, want 8", applied)
+	if applied != 9 {
+		t.Errorf("recorded %d migrations, want 9", applied)
 	}
 }
 

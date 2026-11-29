@@ -142,6 +142,7 @@ Each export issues a new token per read.
 
 ```sh
 andante api-token add --label laptop     # shown only once
+andante api-token add --label ci --days 90   # stops working after 90 days
 andante api-token list
 andante api-token rm 2
 ```

@@ -1,3 +1,4 @@
-ID  LABEL        LAST USED             REVOKED
-1   first token  <time>  -
-2   laptop       -                     -
+ID  LABEL        LAST USED             EXPIRES               REVOKED
+1   first token  <time>  -                     -
+2   laptop       -                     -                     -
+3   for a week   -                     <time>  -

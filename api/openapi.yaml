@@ -98,6 +98,7 @@ x-examples:
     created_at: 2026-11-05T07:00:00Z
     revoked_at: null
     last_used_at: 2026-11-05T07:05:00Z
+    expires_at: null
 paths:
   /openapi.json:
     get:
@@ -1324,7 +1325,9 @@ paths:
       operationId: createAPIToken
       tags: [tokens]
       summary: Create an API token
-      description: Creates an API token. The raw token appears only in this response.
+      description: >-
+        Creates an API token. The raw token appears only in this response. It works
+        until it's revoked, or until expires_at if that's given.
       requestBody:
         required: true
         content:
@@ -1369,7 +1372,9 @@ components:
       type: http
       scheme: bearer
       description: >-
-        An API token (RFC 6750). Separate from feed tokens. An address that keeps
+        An API token (RFC 6750). Separate from feed tokens. When an admin requires
+        two-factor, a token belonging to someone with a password who hasn't set it up
+        gets 403 until they have, on the website. An address that keeps
         presenting tokens that don't exist gets 429, with Retry-After, for any
         request with a token, until it has waited.
   parameters:
@@ -2638,6 +2643,10 @@ components:
         last_used_at:
           type: [string, "null"]
           format: date-time
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the token stops working, or null if it never does.
     APITokenCreate:
       type: object
       additionalProperties: false
@@ -2646,6 +2655,10 @@ components:
         label:
           type: string
           minLength: 1
+        expires_at:
+          type: string
+          format: date-time
+          description: When the token stops working, which has to be in the future. Without it, it works until it's revoked.
     IssuedAPIToken:
       type: object
       required: [id, label, created_at, token]
@@ -2657,6 +2670,9 @@ components:
           type: string
         created_at:
           type: string
+          format: date-time
+        expires_at:
+          type: [string, "null"]
           format: date-time
         token:
           type: string
