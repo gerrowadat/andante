@@ -259,12 +259,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	misses := throttle.NewMisses(cfg.TokenMissLimit)
 	apiHandler, err := api.New(api.Options{
 		Store:        st,
 		Catalogue:    catalogue,
 		Sync:         syncer,
 		Reads:        readService,
 		Clients:      clients,
+		Misses:       misses,
 		BaseURL:      cfg.BaseURL,
 		Registry:     reg,
 		Logger:       logger,
@@ -288,6 +290,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Box:             box,
 		OIDC:            oidcOptions(cfg),
 		Throttle:        guesses,
+		Misses:          misses,
 		Bootstrap:       setup,
 		Stopping:        ctx.Done(),
 	})
@@ -297,6 +300,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Reads:       readService,
 		BaseURL:     cfg.BaseURL,
 		RatePerHour: cfg.FeedRateLimit,
+		Clients:     clients,
+		Misses:      misses,
 		Registry:    reg,
 		Logger:      logger,
 		Now:         now,

@@ -2256,3 +2256,44 @@ func TestSettings(t *testing.T) {
 		t.Errorf("theme after refusals = %q, %v", stored, err)
 	}
 }
+
+func TestAnAddressPresentingUnknownTokensIsHeldUp(t *testing.T) {
+	stack := stacktest.NewWith(t, stacktest.Options{MissesPerHour: 2})
+	_, token := storetest.User(t, stack.Store, "admin", true)
+	call := func(token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, stack.URL+api.BasePath+"/me", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+	for range 2 {
+		if got := call("nope").StatusCode; got != http.StatusUnauthorized {
+			t.Fatalf("an unknown token: %d", got)
+		}
+	}
+	resp := call(token)
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || resp.Header.Get("Content-Type") != problemJSON {
+		t.Errorf("a good token from the address that missed: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	// No token at all costs no lookup, so it isn't held up.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, stack.URL+api.BasePath+"/version", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = got.Body.Close()
+	if got.StatusCode != http.StatusOK {
+		t.Errorf("/version without a token: %d", got.StatusCode)
+	}
+}

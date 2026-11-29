@@ -53,6 +53,7 @@ has its own.
 | `--probe-timeout` | `ANDANTE_PROBE_TIMEOUT` | `5m` | Time allowed for a probe, which waits out `--crawl-interval` between pages |
 | `--replay-min-dated-share` | `ANDANTE_REPLAY_MIN_DATED_SHARE` | `0.9` | Share of a source's entries that need dates before replay works without a `default_gap` |
 | `--feed-rate-limit` | `ANDANTE_FEED_RATE_LIMIT` | `60` | Requests a feed token may make per hour |
+| `--token-miss-limit` | `ANDANTE_TOKEN_MISS_LIMIT` | `600` | Feed URLs, invites and API tokens that don't exist one address (an IPv6 /64) may present per hour, in bursts of as many. Past it, that address gets 429 for any token until it has waited. See [deploying](deploying.md#what-the-proxy-should-limit) |
 
 Durations use Go's format (`500ms`, `5s`, `2m`) and must be positive.
 

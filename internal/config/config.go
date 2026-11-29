@@ -53,6 +53,7 @@ type Config struct {
 
 	ReplayMinDatedShare float64 `name:"replay-min-dated-share" env:"ANDANTE_REPLAY_MIN_DATED_SHARE" default:"0.9" help:"Share of a source's entries that need dates before replay works without a default_gap."`
 	FeedRateLimit       int     `name:"feed-rate-limit" env:"ANDANTE_FEED_RATE_LIMIT" default:"60" help:"Requests a feed token may make per hour."`
+	TokenMissLimit      int     `name:"token-miss-limit" env:"ANDANTE_TOKEN_MISS_LIMIT" default:"600" help:"Feed URLs, invites and API tokens that don't exist one address may present per hour."`
 
 	TestClockOffset time.Duration `name:"test-clock-offset" env:"ANDANTE_TEST_CLOCK_OFFSET" help:"For the end-to-end suite only: run reads and feeds this far ahead of the real clock."`
 }
@@ -120,6 +121,9 @@ func (c *Config) Validate() error {
 	}
 	if c.CatalogueToken == "" {
 		errs = append(errs, errors.New("--catalogue-token is required"))
+	}
+	if c.TokenMissLimit <= 0 {
+		errs = append(errs, fmt.Errorf("--token-miss-limit must be positive, got %d", c.TokenMissLimit))
 	}
 	if c.FeedRateLimit <= 0 {
 		errs = append(errs, fmt.Errorf("--feed-rate-limit must be positive, got %d", c.FeedRateLimit))

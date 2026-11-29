@@ -13,6 +13,7 @@ import (
 	"html/template"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -20,12 +21,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gerrowadat/andante/internal/clientip"
 	"github.com/gerrowadat/andante/internal/feed"
 	"github.com/gerrowadat/andante/internal/reads"
 	"github.com/gerrowadat/andante/internal/rootpath"
 	"github.com/gerrowadat/andante/internal/schedule"
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/db"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/internal/web"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -44,6 +47,7 @@ const (
 
 	labelNone    = "none"
 	labelPage    = "page"
+	labelControl = "control"
 	labelUnknown = "unknown"
 )
 
@@ -64,9 +68,13 @@ type PublicOptions struct {
 	Reads       *reads.Service
 	BaseURL     string
 	RatePerHour int // Requests a token may make.
-	Registry    prometheus.Registerer
-	Logger      *slog.Logger
-	Now         func() time.Time
+	// Misses holds up an address that keeps presenting feed URLs that don't exist, and
+	// Clients says what its address is. Nil Misses holds up nobody.
+	Misses   *throttle.Misses
+	Clients  *clientip.Resolver
+	Registry prometheus.Registerer
+	Logger   *slog.Logger
+	Now      func() time.Time
 }
 
 // public serves feeds and the "next one now" control. A request here reads the
@@ -152,6 +160,44 @@ func (p *public) allow(id int64, now time.Time) (bool, time.Duration) {
 	return true, 0
 }
 
+func (p *public) address(r *http.Request) string {
+	if p.opts.Clients != nil {
+		return p.opts.Clients.IP(r)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// lookup finds a feed token. An address that keeps presenting tokens that don't exist
+// is held up before the lookup, which is the database's work it saves. It answers the
+// request itself unless it returns ok.
+func (p *public) lookup(w http.ResponseWriter, r *http.Request, raw, label string) (db.FeedToken, bool) {
+	if p.opts.Misses != nil {
+		if wait := p.opts.Misses.Wait(p.address(r), p.opts.Now()); wait > 0 {
+			p.count(label, labelNone, http.StatusTooManyRequests)
+			tooMany(w, wait)
+			return db.FeedToken{}, false
+		}
+	}
+	token, err := p.opts.Store.LookupFeedToken(r.Context(), raw)
+	if errors.Is(err, store.ErrNotFound) {
+		if p.opts.Misses != nil {
+			p.opts.Misses.Missed(p.address(r), p.opts.Now())
+		}
+		p.count(label, labelNone, http.StatusNotFound)
+		http.NotFound(w, r)
+		return db.FeedToken{}, false
+	}
+	if err != nil {
+		p.fail(w, err)
+		return db.FeedToken{}, false
+	}
+	return token, true
+}
+
 func tooMany(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 	http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
@@ -181,14 +227,8 @@ func (p *public) serveFeed(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	token, err := p.opts.Store.LookupFeedToken(ctx, raw)
-	if errors.Is(err, store.ErrNotFound) {
-		p.count(label, labelNone, http.StatusNotFound)
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		p.fail(w, err)
+	token, ok := p.lookup(w, r, raw, label)
+	if !ok {
 		return
 	}
 	now := p.opts.Now()
@@ -324,13 +364,12 @@ var confirmPage = template.Must(template.New("next").Parse(`<!doctype html>
 // anyone else gets the same 404 as an unknown token.
 func (p *public) ownerControls(w http.ResponseWriter, r *http.Request) (string, db.FeedToken, bool) {
 	raw := r.PathValue("token")
-	token, err := p.opts.Store.LookupFeedToken(r.Context(), raw)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && token.Role != feed.RoleOwner) {
-		http.NotFound(w, r)
+	token, ok := p.lookup(w, r, raw, labelControl)
+	if !ok {
 		return "", db.FeedToken{}, false
 	}
-	if err != nil {
-		p.fail(w, err)
+	if token.Role != feed.RoleOwner {
+		http.NotFound(w, r)
 		return "", db.FeedToken{}, false
 	}
 	if ok, wait := p.allow(token.ID, p.opts.Now()); !ok {
@@ -400,14 +439,8 @@ type when struct{ Machine, Human string }
 // feed itself would tell them: the source, the pace and how far along the read is.
 func (p *public) feedPage(w http.ResponseWriter, r *http.Request, raw string) {
 	ctx := r.Context()
-	token, err := p.opts.Store.LookupFeedToken(ctx, raw)
-	if errors.Is(err, store.ErrNotFound) {
-		p.count(labelPage, labelNone, http.StatusNotFound)
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		p.fail(w, err)
+	token, ok := p.lookup(w, r, raw, labelPage)
+	if !ok {
 		return
 	}
 	if ok, wait := p.allow(token.ID, p.opts.Now()); !ok {

@@ -55,6 +55,10 @@ const (
 
 	hstsAge = "max-age=31536000"
 
+	// defaultMisses is how many invites that don't exist an address may present an hour,
+	// when the server doesn't say.
+	defaultMisses = 600
+
 	wrongLogin = "That username and password don't match."
 )
 
@@ -91,6 +95,9 @@ type Options struct {
 	OIDC *OIDCOptions
 	// Throttle is shared with the API. Nil makes one of its own.
 	Throttle *throttle.Throttle
+	// Misses holds up an address that keeps presenting invites that don't exist. It's
+	// shared with the feeds and the API. Nil makes one of its own.
+	Misses *throttle.Misses
 	// Bootstrap makes the first admin. Nil leaves /setup out.
 	Bootstrap *bootstrap.Service
 	// Stopping closes when the server begins to shut down, which ends the pages'
@@ -131,6 +138,9 @@ func New(opts Options) http.Handler {
 	}
 	if opts.Throttle == nil {
 		opts.Throttle = throttle.New()
+	}
+	if opts.Misses == nil {
+		opts.Misses = throttle.NewMisses(defaultMisses)
 	}
 	s := &site{
 		opts:     opts,
@@ -452,15 +462,36 @@ func (s *site) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-func (s *site) showInvite(w http.ResponseWriter, r *http.Request) {
-	raw := r.PathValue("token")
-	invite, err := s.opts.Store.LookupInvite(r.Context(), raw, s.opts.Now())
+// lookupInvite finds a usable invite. An address that keeps presenting invites that
+// don't exist is held up before the lookup. It answers the request itself unless it
+// returns ok.
+func (s *site) lookupInvite(w http.ResponseWriter, r *http.Request, raw string) (store.Invite, bool) {
+	ip, now := s.opts.Clients.IP(r), s.opts.Now()
+	if wait := s.opts.Misses.Wait(ip, now); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		http.Error(w, "Too many links that don't work from here. Wait a bit and try again.", http.StatusTooManyRequests)
+		return store.Invite{}, false
+	}
+	invite, err := s.opts.Store.LookupInvite(r.Context(), raw, now)
 	if errors.Is(err, store.ErrNotFound) {
+		s.opts.Misses.Missed(ip, now)
+		if r.Method == http.MethodPost {
+			s.inviteUses.WithLabelValues("refused").Inc()
+		}
 		http.NotFound(w, r)
-		return
+		return store.Invite{}, false
 	}
 	if err != nil {
 		s.fail(w, err)
+		return store.Invite{}, false
+	}
+	return invite, true
+}
+
+func (s *site) showInvite(w http.ResponseWriter, r *http.Request) {
+	raw := r.PathValue("token")
+	invite, ok := s.lookupInvite(w, r, raw)
+	if !ok {
 		return
 	}
 	data, err := s.inviteData(r.Context(), raw, invite.Name)
@@ -493,14 +524,8 @@ func (s *site) useInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, raw, client := r.Context(), r.PathValue("token"), s.client(r)
-	invite, err := s.opts.Store.LookupInvite(ctx, raw, s.opts.Now())
-	if errors.Is(err, store.ErrNotFound) {
-		s.inviteUses.WithLabelValues("refused").Inc()
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		s.fail(w, err)
+	invite, ok := s.lookupInvite(w, r, raw)
+	if !ok {
 		return
 	}
 	data, err := s.inviteData(ctx, raw, invite.Name)

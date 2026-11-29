@@ -174,13 +174,8 @@ func (s *site) loginWithOIDC(w http.ResponseWriter, r *http.Request) {
 
 func (s *site) inviteWithOIDC(w http.ResponseWriter, r *http.Request) {
 	raw := r.PathValue("token")
-	invite, err := s.opts.Store.LookupInvite(r.Context(), raw, s.opts.Now())
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			s.fail(w, err)
-			return
-		}
-		http.NotFound(w, r)
+	invite, ok := s.lookupInvite(w, r, raw)
+	if !ok {
 		return
 	}
 	name := ""

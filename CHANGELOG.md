@@ -15,6 +15,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A request forwarded by a proxy that isn't in `--trusted-proxies` is logged (once an hour) and
   counted in `andante_untrusted_forwarded_requests_total`, with an example alert, because behind
   such a proxy one person's wrong logins throttle everyone.
+- An address that keeps presenting feed URLs, invites or API tokens that don't exist is held up
+  with 429 before the database lookup, past `--token-miss-limit` (600 an hour). The deploying guide
+  says what's left for the proxy to limit.
 - The login throttle counts an IPv6 address as its /64, so a host can't get fresh tries by moving
   to another address in its own network.
 - Feeds drop links, images and enclosures that aren't http or https, and are served with

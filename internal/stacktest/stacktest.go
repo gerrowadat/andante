@@ -29,6 +29,7 @@ import (
 	"github.com/gerrowadat/andante/internal/replica"
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/storetest"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -84,6 +85,8 @@ type Options struct {
 	Now       func() time.Time
 	// BootstrapToken turns on POST /bootstrap with this token.
 	BootstrapToken string
+	// MissesPerHour is how many unknown API tokens an address may present. By default, 1000.
+	MissesPerHour int
 }
 
 // New starts both services.
@@ -129,8 +132,12 @@ func NewWith(t *testing.T, opts Options) *Stack {
 			Registry: s.Registry, Logger: slog.New(slog.DiscardHandler), Now: opts.Now,
 		})
 	}
+	if opts.MissesPerHour == 0 {
+		opts.MissesPerHour = 1000
+	}
 	handler, err := api.New(api.Options{
-		Store: s.Store, Catalogue: client, Sync: s.Sync, Reads: s.Reads, Clients: clients, BaseURL: "https://andante.example/",
+		Store: s.Store, Catalogue: client, Sync: s.Sync, Reads: s.Reads, Clients: clients, Misses: throttle.NewMisses(opts.MissesPerHour),
+		BaseURL:  "https://andante.example/",
 		Registry: s.Registry, Logger: Logger(s.Logs), ProbeTimeout: time.Minute, Bootstrap: setup, Logs: s.Logs,
 	})
 	if err != nil {

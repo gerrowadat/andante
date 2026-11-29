@@ -1368,7 +1368,10 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: An API token (RFC 6750). Separate from feed tokens.
+      description: >-
+        An API token (RFC 6750). Separate from feed tokens. An address that keeps
+        presenting tokens that don't exist gets 429, with Retry-After, for any
+        request with a token, until it has waited.
   parameters:
     ID:
       name: id
