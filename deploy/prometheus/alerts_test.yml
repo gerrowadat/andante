@@ -139,6 +139,24 @@ tests:
               summary: "Lots of logins to andante are failing"
               description: "More than 50 failed logins every 15 minutes, for 15 minutes. Someone may be guessing passwords. andante audit shows the addresses."
 
+  - name: a proxy that isn't trusted, and not a stray scanner
+    interval: 1m
+    input_series:
+      - series: 'andante_untrusted_forwarded_requests_total'
+        values: "0+0x60 1+0x60 1+5x180"
+    alert_rule_test:
+      - eval_time: 110m
+        alertname: AndanteUntrustedProxy
+      - eval_time: 150m
+        alertname: AndanteUntrustedProxy
+      - eval_time: 240m
+        alertname: AndanteUntrustedProxy
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "andante is behind a proxy it doesn't trust"
+              description: "Requests say they were forwarded, by a peer not in --trusted-proxies, so they all look like they come from the proxy and one person's wrong logins throttle everyone. The server's log names the peer."
+
   - name: an OpenID provider that has stopped working
     interval: 1m
     input_series:

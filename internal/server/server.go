@@ -14,6 +14,7 @@ import (
 
 	"github.com/gerrowadat/andante/internal/api"
 	"github.com/gerrowadat/andante/internal/buildinfo"
+	"github.com/gerrowadat/andante/internal/clientip"
 	"github.com/gerrowadat/andante/internal/config"
 	"github.com/gerrowadat/andante/internal/rootpath"
 	"github.com/gerrowadat/andante/internal/web"
@@ -37,6 +38,9 @@ type Deps struct {
 	Web http.Handler
 	// Public serves the rest of the public listener. With none, it answers 404.
 	Public http.Handler
+	// Clients says which proxies are trusted. With it, a forwarded request from one that
+	// isn't is counted and logged. It may be nil.
+	Clients *clientip.Resolver
 }
 
 // Server holds andante's two listeners. The public one has the feeds and the API,
@@ -75,6 +79,9 @@ func New(cfg config.Config, deps Deps) (*Server, error) {
 	}
 	// Validate has already checked it.
 	root, _ := rootpath.FromBaseURL(cfg.BaseURL)
+	if deps.Clients != nil {
+		publicHandler = watchForwarding(deps.Clients, deps.Registry, logger, publicHandler)
+	}
 	public, err := newListener(cfg, cfg.Listen, rootpath.Mount(root, publicHandler), logger)
 	if err != nil {
 		return nil, fmt.Errorf("public listener: %w", err)

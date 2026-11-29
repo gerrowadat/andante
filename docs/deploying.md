@@ -35,7 +35,10 @@ only the server and Prometheus can reach, or firewall the ports to them.
 
 The public listener is fine on the internet, behind a proxy that does TLS. Set
 `--trusted-proxies` to the proxy's address, or every login looks like it came from the proxy, and
-throttling treats them all as one address. Under Compose, that and the OpenID settings go in an
+throttling treats them all as one address. If a request arrives with `X-Forwarded-For` or
+`Forwarded` from a peer that isn't trusted, the server logs a warning naming the peer (at most once
+an hour) and counts it in `andante_untrusted_forwarded_requests_total`, and the example
+`AndanteUntrustedProxy` alert fires on a steady stream of them. Under Compose, that and the OpenID settings go in an
 `andante.env` next to `.env`. Copy it from `andante.env.example`.
 
 Each login can take 64 MiB, and two run at once, so leave room for that. The Nomad job allows for it.

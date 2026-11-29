@@ -301,7 +301,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Logger:      logger,
 		Now:         now,
 	})
-	srv, err := server.New(cfg, server.Deps{Ready: st.Ready, Registry: reg, Logger: logger, API: apiHandler, Web: site, Public: public})
+	srv, err := server.New(cfg, server.Deps{Ready: st.Ready, Registry: reg, Logger: logger, API: apiHandler, Web: site, Public: public, Clients: clients})
 	if err != nil {
 		return err
 	}

@@ -67,6 +67,17 @@ groups:
           summary: "Lots of logins to andante are failing"
           description: "More than 50 failed logins every 15 minutes, for 15 minutes. Someone may be guessing passwords. andante audit shows the addresses."
 
+      # A proxy forwards every request, so a steady stream means one in front of andante
+      # isn't in --trusted-proxies. The odd request from a scanner stays under it.
+      - alert: AndanteUntrustedProxy
+        expr: sum(increase(andante_untrusted_forwarded_requests_total[1h])) > 10
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "andante is behind a proxy it doesn't trust"
+          description: "Requests say they were forwarded, by a peer not in --trusted-proxies, so they all look like they come from the proxy and one person's wrong logins throttle everyone. The server's log names the peer."
+
       - alert: AndanteOIDCFailures
         expr: |
           sum(rate(andante_oidc_logins_total{result="failed"}[30m]))
