@@ -915,7 +915,9 @@ paths:
         Takes a site's address and returns ranked candidate sources, each tried
         with a probe. Saves nothing. If the catalogue already has the serial it
         says so, without making a request. This keeps to the crawl interval, so
-        it can take minutes.
+        it can take minutes. One person can have three probes and discoveries
+        running at once, over this API and the website together, and the
+        catalogue runs only so many for everyone; past either, the answer is 429.
       requestBody:
         required: true
         content:
@@ -954,7 +956,10 @@ paths:
       summary: Dry-run discovery
       description: >-
         Runs discovery for a proposed source config and returns the first
-        entries with any extraction warnings. Saves nothing.
+        entries with any extraction warnings. Saves nothing. One person can have
+        three probes and discoveries running at once, over this API and the
+        website together, and the catalogue runs only so many for everyone; past
+        either, the answer is 429.
       requestBody:
         required: true
         content:

@@ -53,6 +53,9 @@ type Options struct {
 	Sync      *replica.Syncer
 	Reads     *reads.Service
 	Clients   *clientip.Resolver
+	// Looks limits how many sites one person can be looking at at once. It's shared
+	// with the website. Nil makes one of its own.
+	Looks *throttle.Running
 	// Misses holds up an address that keeps presenting API tokens that don't exist. Nil
 	// makes one of its own.
 	Misses   *throttle.Misses
@@ -103,7 +106,7 @@ func New(opts Options) (http.Handler, error) {
 	}
 
 	h := &handler{
-		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs},
+		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs, Looks: opts.Looks},
 		store: opts.Store, catalogue: opts.Catalogue, sync: opts.Sync, reads: opts.Reads, clients: opts.Clients, misses: opts.Misses, baseURL: opts.BaseURL, logger: opts.Logger,
 		specJSON: specJSON, bootstrap: opts.Bootstrap,
 	}
@@ -114,6 +117,9 @@ func New(opts Options) (http.Handler, error) {
 	h.kit = kit
 	if h.misses == nil {
 		h.misses = throttle.NewMisses(defaultMisses)
+	}
+	if h.app.Looks == nil {
+		h.app.Looks = throttle.NewRunning(app.LooksEach)
 	}
 
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{

@@ -17,6 +17,7 @@ import (
 
 	specfile "github.com/gerrowadat/andante/api"
 	"github.com/gerrowadat/andante/internal/api"
+	"github.com/gerrowadat/andante/internal/app"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
 	"github.com/gerrowadat/andante/internal/password"
 	"github.com/gerrowadat/andante/internal/stacktest"
@@ -2362,5 +2363,58 @@ func TestRequiredTwoFactorHoldsUpAPITokens(t *testing.T) {
 	// The admin has no password in this fixture, so their token still works.
 	if resp, body := f.do(t, "GET", "/api/v1/me", "", "", f.token); resp.StatusCode != http.StatusOK {
 		t.Errorf("a user without a password: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestOnePersonCanOnlyLookAtSoManySitesAtOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	// A site each, because the crawler asks one host one thing at a time.
+	arrived, release := make(chan struct{}, app.LooksEach), make(chan struct{})
+	sites := make([]*sitetest.Site, app.LooksEach+1)
+	for i := range sites {
+		sites[i] = sitetest.Serve(t, "wordpress-webcomic")
+		sites[i].Intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+			if strings.HasPrefix(r.URL.Path, "/comic/") {
+				arrived <- struct{}{}
+				<-release
+			}
+			return false
+		})
+	}
+	limit := int32(1)
+	probe := func(site *sitetest.Site) int {
+		resp, err := f.client.CreateProbeWithResponse(ctx, client.ProbeRequest{Config: crawlConfig(t, site.URL+"/comic/1/"), Limit: &limit})
+		if err != nil {
+			t.Error(err)
+			return 0
+		}
+		return resp.StatusCode()
+	}
+
+	done := make(chan int, app.LooksEach)
+	for i := range app.LooksEach {
+		go func() { done <- probe(sites[i]) }()
+	}
+	for range app.LooksEach {
+		<-arrived
+	}
+	last := sites[app.LooksEach]
+	if got := probe(last); got != http.StatusTooManyRequests {
+		t.Errorf("one more probe: %d", got)
+	}
+	resp, err := f.client.CreateDiscoveryWithResponse(ctx, client.DiscoveryRequest{URL: last.URL + "/"})
+	if err != nil || resp.StatusCode() != http.StatusTooManyRequests || !strings.Contains(string(resp.Body), "enough sites") {
+		t.Errorf("a discovery as well: %v %d %s", err, resp.StatusCode(), resp.Body)
+	}
+	close(release)
+	for range app.LooksEach {
+		if got := <-done; got != http.StatusOK {
+			t.Errorf("a held probe: %d", got)
+		}
+	}
+	last.Intercept(nil)
+	if got := probe(last); got != http.StatusOK {
+		t.Errorf("a probe once the others finished: %d", got)
 	}
 }

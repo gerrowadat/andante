@@ -20,6 +20,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   without bound.
 - The catalogue runs at most `--probes-at-once` (4) probes and discoveries at once, and answers 429
   past that.
+- One person can have three probes and discoveries running at once, over the API and the website
+  together, as the website already allowed. Past that, the API answers 429.
 - An API token can be made with an expiry: `expires_at` on `POST /api-tokens`, or `andante api-token
   add --days`. Tokens without one work until revoked, as before.
 - When an admin requires two-factor, API tokens of people with a password who haven't set it up

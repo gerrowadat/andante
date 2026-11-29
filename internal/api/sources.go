@@ -15,6 +15,7 @@ import (
 
 	"github.com/gerrowadat/andante/internal/api/gen"
 	"github.com/gerrowadat/andante/internal/app"
+	"github.com/gerrowadat/andante/internal/httpapi"
 	"github.com/gerrowadat/andante/internal/replica"
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/db"
@@ -134,6 +135,11 @@ func (h *handler) RequestCrawl(ctx context.Context, r gen.RequestCrawlRequestObj
 }
 
 func (h *handler) CreateDiscovery(ctx context.Context, r gen.CreateDiscoveryRequestObject) (gen.CreateDiscoveryResponseObject, error) {
+	end, err := h.app.StartLook(actorOf(ctx))
+	if err != nil {
+		return nil, newProblem(http.StatusTooManyRequests, httpapi.TypeBlank, err.Error())
+	}
+	defer end()
 	result, err := h.catalogue.Discover(ctx, *r.Body)
 	if err != nil {
 		return nil, err
@@ -142,6 +148,11 @@ func (h *handler) CreateDiscovery(ctx context.Context, r gen.CreateDiscoveryRequ
 }
 
 func (h *handler) CreateProbe(ctx context.Context, r gen.CreateProbeRequestObject) (gen.CreateProbeResponseObject, error) {
+	end, err := h.app.StartLook(actorOf(ctx))
+	if err != nil {
+		return nil, newProblem(http.StatusTooManyRequests, httpapi.TypeBlank, err.Error())
+	}
+	defer end()
 	result, err := h.catalogue.Probe(ctx, *r.Body)
 	if err != nil {
 		return nil, err

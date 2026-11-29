@@ -23,6 +23,7 @@ import (
 	"github.com/gerrowadat/andante/internal/replica"
 	"github.com/gerrowadat/andante/internal/schedule"
 	"github.com/gerrowadat/andante/internal/store"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/pkg/client"
 )
 
@@ -43,6 +44,24 @@ type App struct {
 	Logger    *slog.Logger
 	// LogRing is what the server has logged lately. Nil keeps nothing.
 	LogRing *logring.Ring
+	// Looks limits how many sites one person can be looking at to add, at once, over
+	// the website and the API together, so they share one. It's required.
+	Looks *throttle.Running
+}
+
+// LooksEach is how many sites one person can be looking at at once, by default.
+const LooksEach = 3
+
+// ErrLookingEnough is someone who's looking at as many sites as they can at once.
+var ErrLookingEnough = errors.New("you're looking at enough sites already; wait for one to finish")
+
+// StartLook takes a place for someone to look at a site, with a probe or a discovery.
+// Call end when it's done.
+func (a *App) StartLook(actor store.Actor) (end func(), err error) {
+	if !a.Looks.Start(actor.UserID) {
+		return nil, ErrLookingEnough
+	}
+	return func() { a.Looks.End(actor.UserID) }, nil
 }
 
 // caughtUp brings the copy up to date after a change to the catalogue, so that the

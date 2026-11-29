@@ -2322,7 +2322,7 @@ type ClientInterface interface {
 
 	// CreateDiscoveryWithBody Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2331,7 +2331,7 @@ type ClientInterface interface {
 
 	// CreateDiscovery Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2438,7 +2438,7 @@ type ClientInterface interface {
 
 	// CreateProbeWithBody Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2447,7 +2447,7 @@ type ClientInterface interface {
 
 	// CreateProbe Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2868,7 +2868,7 @@ func (c *Client) Bootstrap(ctx context.Context, body BootstrapJSONRequestBody, r
 
 // CreateDiscoveryWithBody Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2887,7 +2887,7 @@ func (c *Client) CreateDiscoveryWithBody(ctx context.Context, contentType string
 
 // CreateDiscovery Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3124,7 +3124,7 @@ func (c *Client) GetSpec(ctx context.Context, reqEditors ...RequestEditorFn) (*h
 
 // CreateProbeWithBody Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3143,7 +3143,7 @@ func (c *Client) CreateProbeWithBody(ctx context.Context, contentType string, bo
 
 // CreateProbe Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6094,7 +6094,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateDiscoveryWithBodyWithResponse Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6103,7 +6103,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateDiscoveryWithResponse Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6220,7 +6220,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithBodyWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6229,7 +6229,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8822,7 +8822,7 @@ func (c *ClientWithResponses) BootstrapWithResponse(ctx context.Context, body Bo
 
 // CreateDiscoveryWithBodyWithResponse Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8837,7 +8837,7 @@ func (c *ClientWithResponses) CreateDiscoveryWithBodyWithResponse(ctx context.Co
 
 // CreateDiscoveryWithResponse Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9032,7 +9032,7 @@ func (c *ClientWithResponses) GetSpecWithResponse(ctx context.Context, reqEditor
 
 // CreateProbeWithBodyWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9047,7 +9047,7 @@ func (c *ClientWithResponses) CreateProbeWithBodyWithResponse(ctx context.Contex
 
 // CreateProbeWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

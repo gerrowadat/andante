@@ -152,13 +152,22 @@ func (s *site) startAdd(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.show(w, v, http.StatusUnprocessableEntity, addView, pageData{Title: "Add a site", Error: "That isn't a web address."})
 		return
 	}
+	end, err := s.opts.App.StartLook(v.actor)
+	if err != nil {
+		s.show(w, v, http.StatusTooManyRequests, addView, pageData{Title: "Add a site", Error: "You're looking at enough sites already. Wait for one to finish."})
+		return
+	}
 	created, ok := s.jobs.start(v.actor.UserID, address, s.opts.Now())
 	if !ok {
+		end()
 		s.show(w, v, http.StatusTooManyRequests, addView, pageData{Title: "Add a site", Error: "You're looking at enough sites already. Wait for one to finish."})
 		return
 	}
 	first := r.PostForm.Get("first") == "1"
-	go s.look(created.id, address, first)
+	go func() {
+		defer end()
+		s.look(created.id, address, first)
+	}()
 	http.Redirect(w, r, "/add/"+created.id, http.StatusSeeOther)
 }
 
