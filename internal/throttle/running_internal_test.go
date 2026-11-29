@@ -7,8 +7,10 @@ import "testing"
 
 func TestRunningIsPerPerson(t *testing.T) {
 	r := NewRunning(2)
-	if !r.Start(1) || !r.Start(1) {
-		t.Fatal("refused within the limit")
+	for range 2 {
+		if !r.Start(1) {
+			t.Fatal("refused within the limit")
+		}
 	}
 	if r.Start(1) {
 		t.Error("allowed a third")
