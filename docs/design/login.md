@@ -73,6 +73,9 @@ Rate limits by account are how a stranger locks someone out, so there are three 
 | An address on one account | 3 | The same |
 | An account, from anywhere | 20 | One a minute |
 
+An IPv6 address counts as its /64, because one host usually has a whole /64 and can use a new
+address for every guess. People sharing a /64 share its free tries, which is rare enough to accept.
+
 The first two only ever touch the address doing the guessing. The third is for guessing from a lot of
 addresses, and it only delays, by about a minute. An address the user has had a session from in the last
 30 days skips it, so a stranger can't keep them out from where they normally log in.

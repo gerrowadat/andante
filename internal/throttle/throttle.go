@@ -7,6 +7,7 @@
 package throttle
 
 import (
+	"net/netip"
 	"sync"
 	"time"
 
@@ -37,7 +38,8 @@ type strike struct {
 	last     time.Time
 }
 
-// Throttle slows down guessing. It backs off by address, and by address and account
+// Throttle slows down guessing. It backs off by address (an IPv6 address by its /64),
+// and by address and account
 // together, which is what stops someone guessing at one account. Neither touches
 // anyone else, so a stranger can't lock a person out.
 //
@@ -55,8 +57,23 @@ func New() *Throttle {
 	return &Throttle{strikes: map[string]*strike{}, accounts: map[string]*rate.Limiter{}}
 }
 
-func addressKey(ip string) string    { return "a|" + ip }
-func pairKey(ip, name string) string { return "p|" + ip + "|" + name }
+func addressKey(ip string) string    { return "a|" + Network(ip) }
+func pairKey(ip, name string) string { return "p|" + Network(ip) + "|" + name }
+
+// Network is what an address counts as when limiting it. One host usually has a whole
+// IPv6 /64 and can use a new address for every request, so an IPv6 address counts as
+// its /64. An IPv4 address, or anything that isn't an address, counts as itself.
+func Network(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if !addr.Is6() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr.WithZone(""), 64).Masked().String()
+}
 func (t *Throttle) lock() (unlock func()) {
 	t.mu.Lock()
 	return t.mu.Unlock

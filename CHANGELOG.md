@@ -12,6 +12,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session can't be used to guess the current password or the code.
 - The code step of a login is held to the limit on guessing at one account from many addresses, as
   the password step already was.
+- The login throttle counts an IPv6 address as its /64, so a host can't get fresh tries by moving
+  to another address in its own network.
 - Feeds drop links, images and enclosures that aren't http or https, and are served with
   `X-Content-Type-Options: nosniff` and a `sandbox` Content-Security-Policy.
 
