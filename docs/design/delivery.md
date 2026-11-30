@@ -72,12 +72,26 @@ This doesn't run on PRs. A dispatch with `publish=false`, on `main` or a branch,
    Smoke-test the host archive (`andante version`, `andante-server --version`).
 2. `publish` (needs full-suite): create the tag, the GitHub release with notes
    from `CHANGELOG.md`, attach archives and `SHA256SUMS`, generate an SPDX
-   SBOM, and attest build provenance (`actions/attest-build-provenance`).
+   SBOM, and attest build provenance (`actions/attest-build-provenance`) over
+   all three.
 3. `image` (needs full-suite, publish): build multi-arch
    (linux/amd64, linux/arm64) with Go cross-compilation and no QEMU, scan with
    Trivy before pushing, push to `ghcr.io/gerrowadat/andante` with
    `{{version}}` and `{{major}}.{{minor}}` tags, BuildKit SBOM and provenance
-   attestations, OCI labels.
+   attestations, OCI labels; then attest the pushed digest's build provenance
+   and push that attestation to the registry.
+
+### Signing
+
+Release files and the image are signed by GitHub artifact attestations: keyless Sigstore signing
+with the workflow's OIDC identity, logged in Rekor. There's no long-lived key to keep in CI secrets
+or rotate, and the signature names the repository, workflow and commit that built the file, which a
+GPG signature can't. A separate `cosign sign` would be a second Sigstore signature over the same
+bytes; `cosign` can verify the attestations instead if someone prefers it to `gh`.
+
+`SHA256SUMS` and the SBOM are attested as well as the archives, so a user can verify one file and
+check the rest against it. BuildKit's own provenance and SBOM on the image are unsigned, so the image
+gets its own attestation from `actions/attest-build-provenance`, pushed beside it in the registry.
 
 ## Supply Chain Details
 
