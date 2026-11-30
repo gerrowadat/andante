@@ -18,7 +18,10 @@ import (
 	"github.com/gerrowadat/andante/internal/catalogue/client"
 	"github.com/gerrowadat/andante/internal/catalogue/store"
 	"github.com/gerrowadat/andante/internal/catalogue/store/db"
+	"github.com/gerrowadat/andante/internal/discovery"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
+	"github.com/gerrowadat/andante/internal/discovery/strategies"
+	"github.com/gerrowadat/andante/internal/find"
 	"github.com/gerrowadat/andante/internal/logring"
 	"github.com/gerrowadat/andante/internal/stacktest"
 	"github.com/gerrowadat/andante/internal/store/storetest"
@@ -525,5 +528,72 @@ func TestDiscoveryStreamSaysWhenItFails(t *testing.T) {
 	resp, body := f.discover(t, "text/event-stream", `{"url":"ftp://a.example/"}`)
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "absolute http(s)") {
 		t.Errorf("refusal: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestOnlySoManyProbesRunAtOnce(t *testing.T) {
+	st := storetest.Catalogue(t)
+	registry := discovery.NewRegistry(strategies.All()...)
+	metrics := discovery.NewMetrics(prometheus.NewRegistry())
+	prober := discovery.NewProber(registry, discovery.NewFetcher(sitetest.FetcherOptions(sitetest.NewClock())), metrics)
+	handler, err := catalogueapi.New(catalogueapi.Options{
+		Store: st, Strategies: registry, Prober: prober, Finder: find.New(st, prober, metrics),
+		Token: "token", Registry: prometheus.NewRegistry(), Logger: slog.New(slog.DiscardHandler), ProbeTimeout: time.Minute,
+		ProbesAtOnce: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(catalogueapi.BasePath+"/", handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c, err := client.NewClientWithResponses(srv.URL+catalogueapi.BasePath, client.WithRequestEditorFn(
+		func(_ context.Context, r *http.Request) error {
+			r.Header.Set("Authorization", "Bearer token")
+			return nil
+		}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The site holds the first probe's page until it's let go.
+	site := sitetest.Serve(t, "podcast")
+	arrived, release := make(chan struct{}), make(chan struct{})
+	site.Intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/feed.xml" {
+			close(arrived)
+			<-release
+		}
+		return false
+	})
+	first := make(chan int, 1)
+	go func() {
+		resp, err := c.CreateProbeWithResponse(t.Context(), client.ProbeRequest{Config: feedConfig(t, site.URL+"/feed.xml")})
+		if err != nil {
+			t.Error(err)
+			first <- 0
+			return
+		}
+		first <- resp.StatusCode()
+	}()
+	<-arrived
+
+	busy, err := c.CreateProbeWithResponse(t.Context(), client.ProbeRequest{Config: feedConfig(t, site.URL+"/other.xml")})
+	if err != nil || busy.StatusCode() != http.StatusTooManyRequests {
+		t.Errorf("a second probe while the first runs: %v %d %s", err, busy.StatusCode(), busy.Body)
+	}
+	discovered, err := c.CreateDiscoveryWithResponse(t.Context(), client.DiscoveryRequest{URL: site.URL + "/"})
+	if err != nil || discovered.StatusCode() != http.StatusTooManyRequests {
+		t.Errorf("a discovery while the probe runs: %v %d", err, discovered.StatusCode())
+	}
+	close(release)
+	if got := <-first; got != http.StatusOK {
+		t.Errorf("the first probe: %d", got)
+	}
+	// With the place given back, the next one runs.
+	site.Intercept(nil)
+	if again, err := c.CreateProbeWithResponse(t.Context(), client.ProbeRequest{Config: feedConfig(t, site.URL+"/feed.xml")}); err != nil || again.StatusCode() != http.StatusOK {
+		t.Errorf("a probe afterwards: %v %d", err, again.StatusCode())
 	}
 }

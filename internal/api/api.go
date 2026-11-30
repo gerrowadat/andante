@@ -5,9 +5,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,6 +28,7 @@ import (
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/gerrowadat/andante/internal/theme"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/pkg/client"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -48,9 +53,18 @@ type Options struct {
 	Sync      *replica.Syncer
 	Reads     *reads.Service
 	Clients   *clientip.Resolver
-	BaseURL   string
-	Registry  prometheus.Registerer
-	Logger    *slog.Logger
+	// Looks limits how many sites one person can be looking at at once. It's shared
+	// with the website. Nil makes one of its own.
+	Looks *throttle.Running
+	// AppMetrics counts refusals to add sources. It's shared with the website. Nil
+	// registers its own.
+	AppMetrics *app.Metrics
+	// Misses holds up an address that keeps presenting API tokens that don't exist. Nil
+	// makes one of its own.
+	Misses   *throttle.Misses
+	BaseURL  string
+	Registry prometheus.Registerer
+	Logger   *slog.Logger
 	// ProbeTimeout bounds POST /probes. It outlasts --write-timeout on purpose.
 	ProbeTimeout time.Duration
 	// Bootstrap makes the first admin. Nil makes POST /bootstrap a 404.
@@ -66,6 +80,7 @@ type handler struct {
 	sync      *replica.Syncer
 	reads     *reads.Service
 	clients   *clientip.Resolver
+	misses    *throttle.Misses
 	baseURL   string
 	logger    *slog.Logger
 	specJSON  []byte
@@ -94,8 +109,8 @@ func New(opts Options) (http.Handler, error) {
 	}
 
 	h := &handler{
-		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs},
-		store: opts.Store, catalogue: opts.Catalogue, sync: opts.Sync, reads: opts.Reads, clients: opts.Clients, baseURL: opts.BaseURL, logger: opts.Logger,
+		app:   &app.App{Store: opts.Store, Reads: opts.Reads, Catalogue: opts.Catalogue, Sync: opts.Sync, Logger: opts.Logger, LogRing: opts.Logs, Looks: opts.Looks, Metrics: opts.AppMetrics},
+		store: opts.Store, catalogue: opts.Catalogue, sync: opts.Sync, reads: opts.Reads, clients: opts.Clients, misses: opts.Misses, baseURL: opts.BaseURL, logger: opts.Logger,
 		specJSON: specJSON, bootstrap: opts.Bootstrap,
 	}
 	kit := &httpapi.Kit{
@@ -103,6 +118,15 @@ func New(opts Options) (http.Handler, error) {
 		SlowRoutes: []string{"POST " + BasePath + "/probes", "POST " + BasePath + "/discoveries"}, ProbeTimeout: opts.ProbeTimeout,
 	}
 	h.kit = kit
+	if h.misses == nil {
+		h.misses = throttle.NewMisses(defaultMisses)
+	}
+	if h.app.Looks == nil {
+		h.app.Looks = throttle.NewRunning(app.LooksEach)
+	}
+	if h.app.Metrics == nil {
+		h.app.Metrics = app.NewMetrics(opts.Registry)
+	}
 
 	strict := gen.NewStrictHandlerWithOptions(h, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -130,7 +154,7 @@ func New(opts Options) (http.Handler, error) {
 		Help: "Admin API requests, by route pattern and status.",
 	}, []string{"route", "status"})
 
-	return httpapi.WithRequestID(httpapi.CountRequests(requests, httpapi.LimitBody(kit.RecoverPanics(h.withActor(validate(routes)))))), nil
+	return httpapi.WithRequestID(httpapi.CountRequests(requests, httpapi.LimitBody(kit.RecoverPanics(h.withActor(h.holdUpMisses(validate(routes))))))), nil
 }
 
 type (
@@ -143,10 +167,34 @@ type (
 func (h *handler) withActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), actorKey{}, &store.Actor{})
+		address := r.RemoteAddr
 		if h.clients != nil {
-			ctx = context.WithValue(ctx, addressKey{}, h.clients.IP(r))
+			address = h.clients.IP(r)
+		} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			address = host
 		}
+		ctx = context.WithValue(ctx, addressKey{}, address)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// defaultMisses is how many API tokens that don't exist an address may present an
+// hour, when the server doesn't say.
+const defaultMisses = 600
+
+// holdUpMisses refuses a token from an address that keeps presenting ones that don't
+// exist, before the lookup, which is the database's work it saves.
+func (h *handler) holdUpMisses(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			if wait := h.misses.Wait(addressOf(r.Context()), time.Now()); wait > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+				httpapi.WriteProblem(w, httpapi.NewProblem(http.StatusTooManyRequests, httpapi.TypeBlank,
+					"too many API tokens that don't exist from this address; wait and try again").Problem)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -157,6 +205,13 @@ func addressOf(ctx context.Context) string {
 
 func (h *handler) authenticate(ctx context.Context, token string) (bool, error) {
 	actor, ok, err := h.store.AuthenticateAPIToken(ctx, token)
+	if errors.Is(err, store.ErrNeedsTwoFactor) {
+		return false, newProblem(http.StatusForbidden, httpapi.TypeForbidden,
+			"two-factor is required here, and you haven't set it up; log in to the website to do that, and this token will work again")
+	}
+	if err == nil && !ok {
+		h.misses.Missed(addressOf(ctx), time.Now())
+	}
 	if err != nil || !ok {
 		return false, err
 	}

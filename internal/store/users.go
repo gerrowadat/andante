@@ -67,7 +67,7 @@ func (s *Store) CreateUser(ctx context.Context, name, role string) (db.User, str
 		if user, err = q.InsertUser(ctx, db.InsertUserParams{Name: name, Role: role}); err != nil {
 			return err
 		}
-		_, raw, err = insertAPIToken(ctx, q, user.ID, "first token")
+		_, raw, err = insertAPIToken(ctx, q, user.ID, "first token", nil)
 		return err
 	})
 	if err != nil {
@@ -109,7 +109,7 @@ func (s *Store) ResetUser(ctx context.Context, name string) (string, error) {
 		if err := clearTOTP(ctx, q, user.ID); err != nil {
 			return err
 		}
-		_, raw, err = insertAPIToken(ctx, q, user.ID, "reset")
+		_, raw, err = insertAPIToken(ctx, q, user.ID, "reset", nil)
 		return err
 	})
 	if err != nil {

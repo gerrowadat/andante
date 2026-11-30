@@ -259,12 +259,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	misses := throttle.NewMisses(cfg.TokenMissLimit)
+	looks := throttle.NewRunning(app.LooksEach)
+	appMetrics := app.NewMetrics(reg)
 	apiHandler, err := api.New(api.Options{
 		Store:        st,
 		Catalogue:    catalogue,
 		Sync:         syncer,
 		Reads:        readService,
 		Clients:      clients,
+		Misses:       misses,
+		Looks:        looks,
+		AppMetrics:   appMetrics,
 		BaseURL:      cfg.BaseURL,
 		Registry:     reg,
 		Logger:       logger,
@@ -283,11 +289,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	site := web.New(web.Options{
 		Store: st, Hasher: hasher, Clients: clients, BaseURL: cfg.BaseURL, PasswordLogin: cfg.PasswordLogin,
 		Registry: reg, Logger: logger, Now: now,
-		App:             &app.App{Store: st, Reads: readService, Catalogue: catalogue, Sync: syncer, Logger: logger, LogRing: logs},
+		App:             &app.App{Store: st, Reads: readService, Catalogue: catalogue, Sync: syncer, Logger: logger, LogRing: logs, Looks: looks, Metrics: appMetrics},
 		DefaultTimezone: cfg.DefaultTimezone,
 		Box:             box,
 		OIDC:            oidcOptions(cfg),
 		Throttle:        guesses,
+		Misses:          misses,
 		Bootstrap:       setup,
 		Stopping:        ctx.Done(),
 	})
@@ -297,11 +304,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Reads:       readService,
 		BaseURL:     cfg.BaseURL,
 		RatePerHour: cfg.FeedRateLimit,
+		Clients:     clients,
+		Misses:      misses,
 		Registry:    reg,
 		Logger:      logger,
 		Now:         now,
 	})
-	srv, err := server.New(cfg, server.Deps{Ready: st.Ready, Registry: reg, Logger: logger, API: apiHandler, Web: site, Public: public})
+	srv, err := server.New(cfg, server.Deps{Ready: st.Ready, Registry: reg, Logger: logger, API: apiHandler, Web: site, Public: public, Clients: clients})
 	if err != nil {
 		return err
 	}

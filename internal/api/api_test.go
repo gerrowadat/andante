@@ -17,6 +17,7 @@ import (
 
 	specfile "github.com/gerrowadat/andante/api"
 	"github.com/gerrowadat/andante/internal/api"
+	"github.com/gerrowadat/andante/internal/app"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
 	"github.com/gerrowadat/andante/internal/password"
 	"github.com/gerrowadat/andante/internal/stacktest"
@@ -2255,4 +2256,268 @@ func TestSettings(t *testing.T) {
 	if stored, err := f.store.GetTheme(ctx); err != nil || stored != "paper" {
 		t.Errorf("theme after refusals = %q, %v", stored, err)
 	}
+}
+
+func TestAnAddressPresentingUnknownTokensIsHeldUp(t *testing.T) {
+	stack := stacktest.NewWith(t, stacktest.Options{MissesPerHour: 2})
+	_, token := storetest.User(t, stack.Store, "admin", true)
+	call := func(token string) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, stack.URL+api.BasePath+"/me", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+	for range 2 {
+		if got := call("nope").StatusCode; got != http.StatusUnauthorized {
+			t.Fatalf("an unknown token: %d", got)
+		}
+	}
+	resp := call(token)
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" || resp.Header.Get("Content-Type") != problemJSON {
+		t.Errorf("a good token from the address that missed: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	// No token at all costs no lookup, so it isn't held up.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, stack.URL+api.BasePath+"/version", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = got.Body.Close()
+	if got.StatusCode != http.StatusOK {
+		t.Errorf("/version without a token: %d", got.StatusCode)
+	}
+}
+
+func TestAPITokenExpiry(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+
+	past := time.Now().Add(-time.Minute)
+	refused, err := f.client.CreateAPITokenWithResponse(ctx, client.APITokenCreate{Label: "late", ExpiresAt: &past})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused.StatusCode() != http.StatusBadRequest || !strings.Contains(string(refused.Body), "future") {
+		t.Errorf("an expiry in the past: %d %s", refused.StatusCode(), refused.Body)
+	}
+
+	soon := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	created, err := f.client.CreateAPITokenWithResponse(ctx, client.APITokenCreate{Label: "for an hour", ExpiresAt: &soon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.JSON201 == nil {
+		t.Fatalf("create: %d %s", created.StatusCode(), created.Body)
+	}
+	if got, err := created.JSON201.ExpiresAt.Get(); err != nil || !got.Equal(soon) {
+		t.Errorf("expires_at = %v, %v", got, err)
+	}
+	list, err := f.client.ListAPITokensWithResponse(ctx, nil)
+	if err != nil || list.JSON200 == nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, token := range list.JSON200.Items {
+		if expires, _ := token.ExpiresAt.Get(); token.ID == created.JSON201.ID && !expires.Equal(soon) {
+			t.Errorf("listed expires_at = %v", expires)
+		}
+	}
+
+	// One that has run out is the same as one that never existed.
+	_, raw, err := f.store.CreateAPIToken(ctx, f.actor, "run out", &past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := f.do(t, "GET", "/api/v1/me", "", "", raw); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("an expired token: %d", resp.StatusCode)
+	}
+}
+
+func TestRequiredTwoFactorHoldsUpAPITokens(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	user, raw, err := f.store.CreateUser(ctx, "pat", store.RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.ChangePassword(ctx, user.ID, 0, "hash", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetRequireTOTP(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := f.do(t, "GET", "/api/v1/me", "", "", raw)
+	if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Content-Type") != problemJSON || !strings.Contains(body, "two-factor") {
+		t.Errorf("a password user without two-factor: %d %s", resp.StatusCode, body)
+	}
+	// The admin has no password in this fixture, so their token still works.
+	if resp, body := f.do(t, "GET", "/api/v1/me", "", "", f.token); resp.StatusCode != http.StatusOK {
+		t.Errorf("a user without a password: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestOnePersonCanOnlyLookAtSoManySitesAtOnce(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	// A site each, because the crawler asks one host one thing at a time.
+	arrived, release := make(chan struct{}, app.LooksEach), make(chan struct{})
+	sites := make([]*sitetest.Site, app.LooksEach+1)
+	for i := range sites {
+		sites[i] = sitetest.Serve(t, "wordpress-webcomic")
+		sites[i].Intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+			if strings.HasPrefix(r.URL.Path, "/comic/") {
+				arrived <- struct{}{}
+				<-release
+			}
+			return false
+		})
+	}
+	limit := int32(1)
+	probe := func(site *sitetest.Site) int {
+		resp, err := f.client.CreateProbeWithResponse(ctx, client.ProbeRequest{Config: crawlConfig(t, site.URL+"/comic/1/"), Limit: &limit})
+		if err != nil {
+			t.Error(err)
+			return 0
+		}
+		return resp.StatusCode()
+	}
+
+	done := make(chan int, app.LooksEach)
+	for i := range app.LooksEach {
+		go func() { done <- probe(sites[i]) }()
+	}
+	for range app.LooksEach {
+		<-arrived
+	}
+	last := sites[app.LooksEach]
+	if got := probe(last); got != http.StatusTooManyRequests {
+		t.Errorf("one more probe: %d", got)
+	}
+	if got := counterWith(t, f.registry, "andante_adding_refused_total", map[string]string{"what": "look", "reason": "running"}); got != 1 {
+		t.Errorf("looks refused for running = %v, want 1", got)
+	}
+	resp, err := f.client.CreateDiscoveryWithResponse(ctx, client.DiscoveryRequest{URL: last.URL + "/"})
+	if err != nil || resp.StatusCode() != http.StatusTooManyRequests || !strings.Contains(string(resp.Body), "enough sites") {
+		t.Errorf("a discovery as well: %v %d %s", err, resp.StatusCode(), resp.Body)
+	}
+	close(release)
+	for range app.LooksEach {
+		if got := <-done; got != http.StatusOK {
+			t.Errorf("a held probe: %d", got)
+		}
+	}
+	last.Intercept(nil)
+	if got := probe(last); got != http.StatusOK {
+		t.Errorf("a probe once the others finished: %d", got)
+	}
+}
+
+func TestWhoCanAddSourcesAndHowMany(t *testing.T) {
+	f := newFixture(t)
+	_, pat := storetest.User(t, f.store, "pat", false)
+	source := func(token, slug string) (*http.Response, string) {
+		return f.do(t, "POST", "/api/v1/sources", "application/json",
+			`{"slug":"`+slug+`","title":"`+slug+`","home_url":"https://`+slug+`.example/","default_kind":"article","config":{"strategy":"feed","feed_url":"https://`+slug+`.example/rss"}}`, token)
+	}
+	settings := func(patch string) client.Settings {
+		t.Helper()
+		resp, body := f.do(t, "PATCH", "/api/v1/settings", "application/merge-patch+json", patch, f.token)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("settings %s: %d %s", patch, resp.StatusCode, body)
+		}
+		var s client.Settings
+		if err := json.Unmarshal([]byte(body), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+
+	if s := settings(`{}`); s.WhoCanAddSources != client.WhoCanAddSourcesUsers || s.SourceLimit != 20 {
+		t.Errorf("to start with: %s, %d", s.WhoCanAddSources, s.SourceLimit)
+	}
+	if s := settings(`{"source_limit":1}`); s.SourceLimit != 1 {
+		t.Errorf("limit = %d", s.SourceLimit)
+	}
+	if resp, body := source(pat, "first"); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("pat's first: %d %s", resp.StatusCode, body)
+	}
+	if resp, body := source(pat, "second"); resp.StatusCode != http.StatusTooManyRequests || !strings.Contains(body, "as many sources") {
+		t.Errorf("pat's second in a day: %d %s", resp.StatusCode, body)
+	}
+	// A refused one doesn't count, and a failed one gives its place back.
+	if resp, _ := source(f.token, "admins-have-no-limit"); resp.StatusCode != http.StatusCreated {
+		t.Errorf("an admin's: %d", resp.StatusCode)
+	}
+	settings(`{"source_limit":2}`)
+	if resp, _ := source(pat, "first"); resp.StatusCode != http.StatusConflict {
+		t.Errorf("a slug that's taken: %d", resp.StatusCode)
+	}
+	const opml = `<?xml version="1.0"?><opml version="2.0"><body>
+<outline title="One" xmlUrl="https://one.example/feed"/><outline title="Two" xmlUrl="https://two.example/feed"/></body></opml>`
+	resp, body := f.do(t, "POST", "/api/v1/imports/opml", "text/x-opml", opml, pat)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"created"`) || !strings.Contains(body, "as many sources") {
+		t.Errorf("an import past the limit: %d %s", resp.StatusCode, body)
+	}
+
+	settings(`{"who_can_add_sources":"admins"}`)
+	if resp, body := source(pat, "third"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat, with admins only: %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/probes", "application/json", `{"config":{"strategy":"feed","feed_url":"https://x.example/rss"}}`, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's probe, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/discoveries", "application/json", `{"url":"https://x.example/"}`, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's discovery, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := f.do(t, "POST", "/api/v1/imports/opml", "text/x-opml", opml, pat); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("pat's import, with admins only: %d", resp.StatusCode)
+	}
+	if resp, _ := source(f.token, "admins-still-can"); resp.StatusCode != http.StatusCreated {
+		t.Errorf("an admin's, with admins only: %d", resp.StatusCode)
+	}
+	for _, c := range []struct {
+		what, reason string
+		want         float64
+	}{{"source", "daily_limit", 2}, {"source", "not_allowed", 1}, {"look", "not_allowed", 2}} {
+		if got := counterWith(t, f.registry, "andante_adding_refused_total", map[string]string{"what": c.what, "reason": c.reason}); got != c.want {
+			t.Errorf("refused %s for %s = %v, want %v", c.what, c.reason, got, c.want)
+		}
+	}
+	if resp, _ := f.do(t, "PATCH", "/api/v1/settings", "application/merge-patch+json", `{"who_can_add_sources":"everyone"}`, f.token); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a setting that isn't one: %d", resp.StatusCode)
+	}
+}
+
+// counterWith reads a counter's series with exactly these labels, or 0.
+func counterWith(t *testing.T, reg *prometheus.Registry, name string, labels map[string]string) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+	series:
+		for _, m := range family.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if labels[l.GetName()] != l.GetValue() {
+					continue series
+				}
+			}
+			return m.GetCounter().GetValue()
+		}
+	}
+	return 0
 }

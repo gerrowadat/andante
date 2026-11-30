@@ -6,6 +6,38 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- Changing your password and turning two-factor off are throttled like logging in, so a stolen
+  session can't be used to guess the current password or the code.
+- The code step of a login is held to the limit on guessing at one account from many addresses, as
+  the password step already was.
+- A request forwarded by a proxy that isn't in `--trusted-proxies` is logged (once an hour) and
+  counted in `andante_untrusted_forwarded_requests_total`, with an example alert, because behind
+  such a proxy one person's wrong logins throttle everyone.
+- The crawler only connects to ports 80 and 443 unless `--crawl-ports` says otherwise (`any` for
+  tests and LANs), and forgets idle hosts once it knows a thousand, so its memory doesn't grow
+  without bound.
+- The catalogue runs at most `--probes-at-once` (4) probes and discoveries at once, and answers 429
+  past that.
+- New settings `who_can_add_sources` (`users` or `admins`) and `source_limit` (20 a day) say who
+  can add sources and how many someone who isn't an admin can add in a day, OPML imports included.
+  With `admins`, the website hides adding a site from everyone else, and probes and discoveries
+  are refused too. They're on the users page, in `andante settings set` and in `PATCH /settings`.
+- One person can have three probes and discoveries running at once, over the API and the website
+  together, as the website already allowed. Past that, the API answers 429.
+- An API token can be made with an expiry: `expires_at` on `POST /api-tokens`, or `andante api-token
+  add --days`. Tokens without one work until revoked, as before.
+- When an admin requires two-factor, API tokens of people with a password who haven't set it up
+  get 403 until they have, as their website sessions already did.
+- An address that keeps presenting feed URLs, invites or API tokens that don't exist is held up
+  with 429 before the database lookup, past `--token-miss-limit` (600 an hour). The deploying guide
+  says what's left for the proxy to limit.
+- The login throttle counts an IPv6 address as its /64, so a host can't get fresh tries by moving
+  to another address in its own network.
+- Feeds drop links, images and enclosures that aren't http or https, and are served with
+  `X-Content-Type-Options: nosniff` and a `sandbox` Content-Security-Policy.
+
 ## [0.2.2] - 2026-11-23
 
 ### Added

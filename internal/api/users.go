@@ -106,6 +106,10 @@ func (h *handler) settings(ctx context.Context) (client.Settings, error) {
 	if err != nil {
 		return client.Settings{}, err
 	}
+	sources, err := h.store.GetSourceSettings(ctx)
+	if err != nil {
+		return client.Settings{}, err
+	}
 	policy, err := h.store.GetPasswordPolicy(ctx)
 	if err != nil {
 		return client.Settings{}, err
@@ -117,6 +121,7 @@ func (h *handler) settings(ctx context.Context) (client.Settings, error) {
 	themes := theme.MustBuiltin().All()
 	body := client.Settings{
 		RequireTwoFactor: on, WhoCanInvite: client.WhoCanInvite(invites.Who), InviteLimit: invites.Limit,
+		WhoCanAddSources: client.WhoCanAddSources(sources.Who), SourceLimit: sources.Limit,
 		PasswordMinLength: int32(policy.MinLength), PasswordNonLetters: int32(policy.NonLetters), //nolint:gosec // Validated.
 		PasswordClasses: int32(policy.Classes), //nolint:gosec // Validated.
 		Theme:           current,
@@ -167,6 +172,22 @@ func (h *handler) UpdateSettings(ctx context.Context, r gen.UpdateSettingsReques
 		}
 		if l := r.Body.InviteLimit; l != nil {
 			h.audit(ctx, "settings.changed", fmt.Sprintf("invite-limit.%d", *l))
+		}
+	}
+	if r.Body.WhoCanAddSources != nil || r.Body.SourceLimit != nil {
+		var who *string
+		if r.Body.WhoCanAddSources != nil {
+			w := string(*r.Body.WhoCanAddSources)
+			who = &w
+		}
+		if err := h.store.SetSourceSettings(ctx, who, r.Body.SourceLimit); err != nil {
+			return nil, err
+		}
+		if who != nil {
+			h.audit(ctx, "settings.changed", "sources."+*who)
+		}
+		if l := r.Body.SourceLimit; l != nil {
+			h.audit(ctx, "settings.changed", fmt.Sprintf("source-limit.%d", *l))
 		}
 	}
 	change := store.PolicyChange{MinLength: r.Body.PasswordMinLength, NonLetters: r.Body.PasswordNonLetters, Classes: r.Body.PasswordClasses}

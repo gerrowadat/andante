@@ -477,8 +477,17 @@ func TestAPITokenCommands(t *testing.T) {
 	if !strings.Contains(issued, "Token:") {
 		t.Errorf("issued = %s", issued)
 	}
+	if issued := h.ok(t, "api-token", "add", "--label", "for a week", "--days", "7"); !strings.Contains(issued, "Expires:") {
+		t.Errorf("issued with --days = %s", issued)
+	}
+	if issued := h.ok(t, "api-token", "add", "--label", "a long time", "--days", "200000"); !strings.Contains(issued, "Expires:") {
+		t.Errorf("issued with a huge --days = %s", issued)
+	}
+	if r := h.run("api-token", "add", "--label", "never", "--days", "-1"); r.err == nil {
+		t.Error("accepted a negative --days")
+	}
 	golden(t, "api-token-list.txt", h.ok(t, "api-token", "list"))
-	if got := h.ok(t, "api-token", "rm", "2"); !strings.Contains(got, "revoked") {
+	if got := h.ok(t, "api-token", "rm", "4"); !strings.Contains(got, "revoked") {
 		t.Errorf("rm = %s", got)
 	}
 }
@@ -841,6 +850,13 @@ func TestSettingsCommands(t *testing.T) {
 	}
 	if r := h.run("settings", "set", "--who-can-invite", "everyone"); r.err == nil {
 		t.Error("accepted who can invite = everyone")
+	}
+	if got := h.ok(t, "settings"); !regexp.MustCompile(`Who can add sources: +users`).MatchString(got) || !strings.Contains(got, "20 a day") {
+		t.Errorf("settings show adding sources = %s", got)
+	}
+	got = h.ok(t, "settings", "set", "--who-can-add-sources", "admins", "--source-limit", "3")
+	if !regexp.MustCompile(`Who can add sources: +admins`).MatchString(got) || !strings.Contains(got, "3 a day") {
+		t.Errorf("set adding sources = %s", got)
 	}
 	got = h.ok(t, "settings", "set", "--password-min-length", "20", "--password-non-letters", "2", "--password-classes", "3")
 	if !strings.Contains(got, "Password min length:   20") || !strings.Contains(got, "Password non-letters:  2") || !strings.Contains(got, "Password classes:      3") {

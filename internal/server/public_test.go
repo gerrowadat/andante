@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gerrowadat/andante/internal/clientip"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
 	"github.com/gerrowadat/andante/internal/feed"
 	"github.com/gerrowadat/andante/internal/reads"
@@ -28,6 +29,7 @@ import (
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/gerrowadat/andante/internal/store/storetest"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/pkg/client"
 	"github.com/mmcdole/gofeed"
 	"github.com/prometheus/client_golang/prometheus"
@@ -62,12 +64,23 @@ func (f *feedFixture) advance(d time.Duration) {
 
 func newFeedFixture(t *testing.T, ratePerHour int) *feedFixture {
 	t.Helper()
+	return newFeedFixtureWith(t, ratePerHour, 1000)
+}
+
+// newFeedFixtureWith trusts X-Forwarded-For from loopback, so that a test can make
+// requests from anywhere.
+func newFeedFixtureWith(t *testing.T, ratePerHour, missesPerHour int) *feedFixture {
+	t.Helper()
+	clients, err := clientip.New([]string{"127.0.0.0/8", "::1/128"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	st := storetest.New(t)
 	f := &feedFixture{store: st, registry: prometheus.NewRegistry(), now: time.Now().UTC().Truncate(time.Second)}
 	f.reads = reads.New(reads.Options{Store: st, DefaultTimezone: "UTC", MinDatedShare: 0.9, Now: f.clock})
 	f.server = httptest.NewServer(NewPublic(PublicOptions{
 		Store: st, Reads: f.reads, BaseURL: "https://andante.example/", RatePerHour: ratePerHour,
-		Registry: f.registry, Logger: slog.New(slog.NewTextHandler(&f.logs, nil)), Now: f.clock,
+		Misses: throttle.NewMisses(missesPerHour), Clients: clients, Registry: f.registry, Logger: slog.New(slog.NewTextHandler(&f.logs, nil)), Now: f.clock,
 	}))
 	t.Cleanup(f.server.Close)
 	f.actor, _ = storetest.User(t, st, "reader", false)
@@ -201,6 +214,9 @@ func TestFormats(t *testing.T) {
 		}
 		if got := resp.Header.Get("Content-Type"); got != contentType {
 			t.Errorf("%s: Content-Type = %q", extension, got)
+		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Content-Security-Policy") != feedPolicy {
+			t.Errorf("%s: a browser that opens it isn't kept from running it: %v", extension, resp.Header)
 		}
 		if len(parse(t, body).Items) != 3 {
 			t.Errorf("%s: wrong items", extension)
@@ -897,5 +913,40 @@ func TestTheFeedSaysItsPace(t *testing.T) {
 	_, body := f.get(t, "/f/"+token+".rss")
 	if !strings.Contains(body, "Pace: Every day at 07:00 (UTC).") {
 		t.Errorf("the feed's description has no pace:\n%s", body)
+	}
+}
+
+func TestAnAddressPresentingUnknownTokensIsHeldUp(t *testing.T) {
+	f := newFeedFixtureWith(t, 1000, 3)
+	s := f.source(t, "page")
+	f.entries(t, s, 2, "")
+	token := f.token(t, f.read(t, s).Read.ID, feed.RoleOwner)
+
+	from := func(ip string) []string { return []string{"X-Forwarded-For", ip} }
+	for _, path := range []string{"/f/nope.atom", "/f/nope", "/f/nope/next"} {
+		if resp, _ := f.get(t, path, from("192.0.2.1")...); resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s: %d, want 404", path, resp.StatusCode)
+		}
+	}
+	for _, path := range []string{"/f/nope.atom", "/f/" + token + ".atom", "/f/" + token, "/f/" + token + "/next"} {
+		resp, _ := f.get(t, path, from("192.0.2.1")...)
+		if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
+			t.Errorf("%s from the address that missed: %d, want 429", path, resp.StatusCode)
+		}
+	}
+	if resp, _ := f.get(t, "/f/"+token+".atom", from("192.0.2.2")...); resp.StatusCode != http.StatusOK {
+		t.Errorf("another address: %d", resp.StatusCode)
+	}
+	// A token that exists isn't a miss, whatever the role.
+	viewer := f.token(t, f.read(t, s).Read.ID, feed.RoleViewer)
+	for range 5 {
+		f.get(t, "/f/"+viewer+"/next", from("192.0.2.3")...)
+	}
+	if resp, _ := f.get(t, "/f/"+viewer+".atom", from("192.0.2.3")...); resp.StatusCode != http.StatusOK {
+		t.Errorf("after asking a viewer token for controls: %d", resp.StatusCode)
+	}
+	f.advance(time.Hour)
+	if resp, _ := f.get(t, "/f/"+token+".atom", from("192.0.2.1")...); resp.StatusCode != http.StatusOK {
+		t.Errorf("an hour later: %d", resp.StatusCode)
 	}
 }

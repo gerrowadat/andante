@@ -542,18 +542,36 @@ func (e UserPatchRole) Valid() bool {
 	}
 }
 
+// Defines values for WhoCanAddSources.
+const (
+	WhoCanAddSourcesAdmins WhoCanAddSources = "admins"
+	WhoCanAddSourcesUsers  WhoCanAddSources = "users"
+)
+
+// Valid indicates whether the value is a known member of the WhoCanAddSources enum.
+func (e WhoCanAddSources) Valid() bool {
+	switch e {
+	case WhoCanAddSourcesAdmins:
+		return true
+	case WhoCanAddSourcesUsers:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WhoCanInvite.
 const (
-	Admins WhoCanInvite = "admins"
-	Users  WhoCanInvite = "users"
+	WhoCanInviteAdmins WhoCanInvite = "admins"
+	WhoCanInviteUsers  WhoCanInvite = "users"
 )
 
 // Valid indicates whether the value is a known member of the WhoCanInvite enum.
 func (e WhoCanInvite) Valid() bool {
 	switch e {
-	case Admins:
+	case WhoCanInviteAdmins:
 		return true
-	case Users:
+	case WhoCanInviteUsers:
 		return true
 	default:
 		return false
@@ -580,7 +598,10 @@ func (e ListLogsParamsService) Valid() bool {
 
 // APIToken defines model for APIToken.
 type APIToken struct {
-	CreatedAt  time.Time                    `json:"created_at"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ExpiresAt When the token stops working, or null if it never does.
+	ExpiresAt  nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
 	ID         int64                        `json:"id"`
 	Label      string                       `json:"label"`
 	LastUsedAt nullable.Nullable[time.Time] `json:"last_used_at,omitempty"`
@@ -589,7 +610,9 @@ type APIToken struct {
 
 // APITokenCreate defines model for APITokenCreate.
 type APITokenCreate struct {
-	Label string `json:"label"`
+	// ExpiresAt When the token stops working, which has to be in the future. Without it, it works until it's revoked.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Label     string     `json:"label"`
 }
 
 // APITokenList defines model for APITokenList.
@@ -938,9 +961,10 @@ type InviteSummaryRole string
 
 // IssuedAPIToken defines model for IssuedAPIToken.
 type IssuedAPIToken struct {
-	CreatedAt time.Time `json:"created_at"`
-	ID        int64     `json:"id"`
-	Label     string    `json:"label"`
+	CreatedAt time.Time                    `json:"created_at"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expires_at,omitempty"`
+	ID        int64                        `json:"id"`
+	Label     string                       `json:"label"`
 
 	// Token The raw token, shown only here.
 	Token string `json:"token"`
@@ -1299,11 +1323,17 @@ type Settings struct {
 	PasswordNonLetters PasswordNonLetters `json:"password_non_letters"`
 	RequireTwoFactor   bool               `json:"require_two_factor"`
 
+	// SourceLimit How many sources a user who isn't an admin can add in 24 hours, including those an OPML import adds. It's 20 to start with. Admins have no limit.
+	SourceLimit SourceLimit `json:"source_limit"`
+
 	// Theme A theme's name. The themes are built into the server as Design Tokens files, and it's "default", Pico CSS's own look, to start with.
 	Theme ThemeName `json:"theme"`
 
 	// Themes The themes there are to choose from, the default first.
 	Themes []Theme `json:"themes"`
+
+	// WhoCanAddSources Who can add sources, and look at sites to add with probes and discoveries. Adding a source points the crawler at a site, and sources are shared. It's users to start with.
+	WhoCanAddSources WhoCanAddSources `json:"who_can_add_sources"`
 
 	// WhoCanInvite Who can make invites. With users, what they invite is always a user.
 	WhoCanInvite WhoCanInvite `json:"who_can_invite"`
@@ -1324,8 +1354,14 @@ type SettingsPatch struct {
 	PasswordNonLetters *PasswordNonLetters `json:"password_non_letters,omitempty"`
 	RequireTwoFactor   *bool               `json:"require_two_factor,omitempty"`
 
+	// SourceLimit How many sources a user who isn't an admin can add in 24 hours, including those an OPML import adds. It's 20 to start with. Admins have no limit.
+	SourceLimit *SourceLimit `json:"source_limit,omitempty"`
+
 	// Theme A theme's name. The themes are built into the server as Design Tokens files, and it's "default", Pico CSS's own look, to start with.
 	Theme *ThemeName `json:"theme,omitempty"`
+
+	// WhoCanAddSources Who can add sources, and look at sites to add with probes and discoveries. Adding a source points the crawler at a site, and sources are shared. It's users to start with.
+	WhoCanAddSources *WhoCanAddSources `json:"who_can_add_sources,omitempty"`
 
 	// WhoCanInvite Who can make invites. With users, what they invite is always a user.
 	WhoCanInvite *WhoCanInvite `json:"who_can_invite,omitempty"`
@@ -1378,6 +1414,9 @@ type SourceCreate struct {
 	Slug        string       `json:"slug"`
 	Title       string       `json:"title"`
 }
+
+// SourceLimit How many sources a user who isn't an admin can add in 24 hours, including those an OPML import adds. It's 20 to start with. Admins have no limit.
+type SourceLimit = int32
 
 // SourceList defines model for SourceList.
 type SourceList struct {
@@ -1453,6 +1492,9 @@ type Version struct {
 	Date    string `json:"date"`
 	Version string `json:"version"`
 }
+
+// WhoCanAddSources Who can add sources, and look at sites to add with probes and discoveries. Adding a source points the crawler at a site, and sources are shared. It's users to start with.
+type WhoCanAddSources string
 
 // WhoCanInvite Who can make invites. With users, what they invite is always a user.
 type WhoCanInvite string
@@ -2266,7 +2308,7 @@ type ClientInterface interface {
 
 	// CreateAPITokenWithBody Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2275,7 +2317,7 @@ type ClientInterface interface {
 
 	// CreateAPIToken Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2316,7 +2358,7 @@ type ClientInterface interface {
 
 	// CreateDiscoveryWithBody Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2325,7 +2367,7 @@ type ClientInterface interface {
 
 	// CreateDiscovery Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2352,7 +2394,7 @@ type ClientInterface interface {
 
 	// ImportOPMLWithBody Import sources from OPML
 	//
-	// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled.
+	// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled. Each counts against source_limit, and an outline past it is invalid. Someone who can't add sources at all gets 403.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2432,7 +2474,7 @@ type ClientInterface interface {
 
 	// CreateProbeWithBody Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2441,7 +2483,7 @@ type ClientInterface interface {
 
 	// CreateProbe Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2578,7 +2620,7 @@ type ClientInterface interface {
 
 	// UpdateSettingsWithBody Change the site's settings
 	//
-	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2587,7 +2629,7 @@ type ClientInterface interface {
 
 	// UpdateSettingsWithApplicationMergePatchPlusJSONBody Change the site's settings
 	//
-	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 	//
 	// Takes a body of the `application/merge-patch+json` content type.
 	//
@@ -2603,7 +2645,7 @@ type ClientInterface interface {
 
 	// CreateSourceWithBody Create a source
 	//
-	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2612,7 +2654,7 @@ type ClientInterface interface {
 
 	// CreateSource Create a source
 	//
-	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2752,7 +2794,7 @@ func (c *Client) ListAPITokens(ctx context.Context, params *ListAPITokensParams,
 
 // CreateAPITokenWithBody Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2771,7 +2813,7 @@ func (c *Client) CreateAPITokenWithBody(ctx context.Context, contentType string,
 
 // CreateAPIToken Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2862,7 +2904,7 @@ func (c *Client) Bootstrap(ctx context.Context, body BootstrapJSONRequestBody, r
 
 // CreateDiscoveryWithBody Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2881,7 +2923,7 @@ func (c *Client) CreateDiscoveryWithBody(ctx context.Context, contentType string
 
 // CreateDiscovery Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -2938,7 +2980,7 @@ func (c *Client) ExportOPML(ctx context.Context, body ExportOPMLJSONRequestBody,
 
 // ImportOPMLWithBody Import sources from OPML
 //
-// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled.
+// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled. Each counts against source_limit, and an outline past it is invalid. Someone who can't add sources at all gets 403.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3118,7 +3160,7 @@ func (c *Client) GetSpec(ctx context.Context, reqEditors ...RequestEditorFn) (*h
 
 // CreateProbeWithBody Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3137,7 +3179,7 @@ func (c *Client) CreateProbeWithBody(ctx context.Context, contentType string, bo
 
 // CreateProbe Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3444,7 +3486,7 @@ func (c *Client) GetSettings(ctx context.Context, reqEditors ...RequestEditorFn)
 
 // UpdateSettingsWithBody Change the site's settings
 //
-// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3463,7 +3505,7 @@ func (c *Client) UpdateSettingsWithBody(ctx context.Context, contentType string,
 
 // UpdateSettingsWithApplicationMergePatchPlusJSONBody Change the site's settings
 //
-// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 //
 // Takes a body of the `application/merge-patch+json` content type.
 //
@@ -3499,7 +3541,7 @@ func (c *Client) ListSources(ctx context.Context, params *ListSourcesParams, req
 
 // CreateSourceWithBody Create a source
 //
-// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3518,7 +3560,7 @@ func (c *Client) CreateSourceWithBody(ctx context.Context, contentType string, b
 
 // CreateSource Create a source
 //
-// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6034,7 +6076,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAPITokenWithBodyWithResponse Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6043,7 +6085,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateAPITokenWithResponse Create an API token
 	//
-	// Creates an API token. The raw token appears only in this response.
+	// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6088,7 +6130,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateDiscoveryWithBodyWithResponse Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6097,7 +6139,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateDiscoveryWithResponse Work out how to read a site
 	//
-	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+	// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6124,7 +6166,7 @@ type ClientWithResponsesInterface interface {
 
 	// ImportOPMLWithBodyWithResponse Import sources from OPML
 	//
-	// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled.
+	// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled. Each counts against source_limit, and an outline past it is invalid. Someone who can't add sources at all gets 403.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6214,7 +6256,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithBodyWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6223,7 +6265,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateProbeWithResponse Dry-run discovery
 	//
-	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+	// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6376,7 +6418,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateSettingsWithBodyWithResponse Change the site's settings
 	//
-	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6385,7 +6427,7 @@ type ClientWithResponsesInterface interface {
 
 	// UpdateSettingsWithApplicationMergePatchPlusJSONBodyWithResponse Change the site's settings
 	//
-	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+	// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 	//
 	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6403,7 +6445,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateSourceWithBodyWithResponse Create a source
 	//
-	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6412,7 +6454,7 @@ type ClientWithResponsesInterface interface {
 
 	// CreateSourceWithResponse Create a source
 	//
-	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+	// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -8726,7 +8768,7 @@ func (c *ClientWithResponses) ListAPITokensWithResponse(ctx context.Context, par
 
 // CreateAPITokenWithBodyWithResponse Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8741,7 +8783,7 @@ func (c *ClientWithResponses) CreateAPITokenWithBodyWithResponse(ctx context.Con
 
 // CreateAPITokenWithResponse Create an API token
 //
-// Creates an API token. The raw token appears only in this response.
+// Creates an API token. The raw token appears only in this response. It works until it's revoked, or until expires_at if that's given.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8816,7 +8858,7 @@ func (c *ClientWithResponses) BootstrapWithResponse(ctx context.Context, body Bo
 
 // CreateDiscoveryWithBodyWithResponse Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8831,7 +8873,7 @@ func (c *ClientWithResponses) CreateDiscoveryWithBodyWithResponse(ctx context.Co
 
 // CreateDiscoveryWithResponse Work out how to read a site
 //
-// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes.
+// Takes a site's address and returns ranked candidate sources, each tried with a probe. Saves nothing. If the catalogue already has the serial it says so, without making a request. This keeps to the crawl interval, so it can take minutes. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -8876,7 +8918,7 @@ func (c *ClientWithResponses) ExportOPMLWithResponse(ctx context.Context, body E
 
 // ImportOPMLWithBodyWithResponse Import sources from OPML
 //
-// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled.
+// Creates a feed-strategy source in the paused state for each outline, so nothing crawls until each one is probed and enabled. Each counts against source_limit, and an outline past it is invalid. Someone who can't add sources at all gets 403.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9026,7 +9068,7 @@ func (c *ClientWithResponses) GetSpecWithResponse(ctx context.Context, reqEditor
 
 // CreateProbeWithBodyWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9041,7 +9083,7 @@ func (c *ClientWithResponses) CreateProbeWithBodyWithResponse(ctx context.Contex
 
 // CreateProbeWithResponse Dry-run discovery
 //
-// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing.
+// Runs discovery for a proposed source config and returns the first entries with any extraction warnings. Saves nothing. One person can have three probes and discoveries running at once, over this API and the website together, and the catalogue runs only so many for everyone; past either, the answer is 429.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9296,7 +9338,7 @@ func (c *ClientWithResponses) GetSettingsWithResponse(ctx context.Context, reqEd
 
 // UpdateSettingsWithBodyWithResponse Change the site's settings
 //
-// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9311,7 +9353,7 @@ func (c *ClientWithResponses) UpdateSettingsWithBodyWithResponse(ctx context.Con
 
 // UpdateSettingsWithApplicationMergePatchPlusJSONBodyWithResponse Change the site's settings
 //
-// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider, and API tokens aren't affected. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
+// Admins only. With require_two_factor, everyone who logs in to the website with a password has to set up two-factor before they can do anything else there. Logins with an OpenID provider are left to the provider. API tokens of people with a password who haven't set it up get 403 until they have. With who_can_invite set to users, anyone with an account can invite people, up to invite_limit unused places each. With who_can_add_sources set to admins, only admins can add sources or look at sites to add; with users, a user can add up to source_limit a day. password_min_length, password_non_letters and password_classes apply to passwords set from then on, not to ones people already have. password_non_letters can't be more than password_min_length. theme is the website's look, for everyone who hasn't picked one of their own with PATCH /me, and for the feed page, and has to be one of the names in themes.
 //
 // Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9341,7 +9383,7 @@ func (c *ClientWithResponses) ListSourcesWithResponse(ctx context.Context, param
 
 // CreateSourceWithBodyWithResponse Create a source
 //
-// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -9356,7 +9398,7 @@ func (c *ClientWithResponses) CreateSourceWithBodyWithResponse(ctx context.Conte
 
 // CreateSourceWithResponse Create a source
 //
-// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe.
+// Creates a source. Its strategy config is validated here rather than at crawl time. Probe it first with createProbe. Someone who isn't an admin gets 403 if the who_can_add_sources setting is admins, and 429 once they've added source_limit sources in the last 24 hours.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,26 @@ type Catalogue struct {
 	CrawlBackoffCap     time.Duration `name:"crawl-backoff-cap" env:"ANDANTE_CRAWL_BACKOFF_CAP" default:"6h" help:"Longest wait after a host fails or asks for one."`
 	RobotsTTL           time.Duration `name:"robots-ttl" env:"ANDANTE_ROBOTS_TTL" default:"24h" help:"How long to cache a host's robots.txt."`
 	ProbeTimeout        time.Duration `name:"probe-timeout" env:"ANDANTE_PROBE_TIMEOUT" default:"5m" help:"Time allowed for a probe, which waits out --crawl-interval between pages."`
+	CrawlPorts          []string      `name:"crawl-ports" env:"ANDANTE_CRAWL_PORTS" default:"80,443" help:"Ports the crawler may connect to, or any."`
+	ProbesAtOnce        int           `name:"probes-at-once" env:"ANDANTE_PROBES_AT_ONCE" default:"4" help:"How many probes and discoveries can run at once, for everyone. Past it, the catalogue answers 429."`
+}
+
+// anyPort is the --crawl-ports value that allows every port.
+const anyPort = "any"
+
+// AllowedPorts returns the ports the crawler may connect to, or nil for any.
+func (c *Catalogue) AllowedPorts() []uint16 {
+	var ports []uint16
+	for _, p := range c.CrawlPorts {
+		if strings.TrimSpace(p) == anyPort {
+			return nil
+		}
+		n, err := strconv.ParseUint(strings.TrimSpace(p), 10, 16)
+		if err == nil && n > 0 {
+			ports = append(ports, uint16(n))
+		}
+	}
+	return ports
 }
 
 // longestChangeWait is the most a /changes request can be held for.
@@ -95,6 +116,18 @@ func (c *Catalogue) Validate() error {
 	}
 	if c.CrawlMaxBody <= 0 {
 		errs = append(errs, fmt.Errorf("--crawl-max-body must be positive, got %d", c.CrawlMaxBody))
+	}
+	if c.ProbesAtOnce <= 0 {
+		errs = append(errs, fmt.Errorf("--probes-at-once must be positive, got %d", c.ProbesAtOnce))
+	}
+	if len(c.CrawlPorts) == 0 {
+		errs = append(errs, errors.New("--crawl-ports needs at least one port, or any"))
+	}
+	for _, p := range c.CrawlPorts {
+		p = strings.TrimSpace(p)
+		if n, err := strconv.ParseUint(p, 10, 16); p != anyPort && (err != nil || n == 0) {
+			errs = append(errs, fmt.Errorf("--crawl-ports: %q isn't a port, or any", p))
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -136,6 +136,7 @@ type Kit struct {
 	// Valid reports whether a bearer token is good. It's asked for any operation
 	// the spec secures, so a new operation needs a token unless it says otherwise.
 	// It gets the request's context, which is how it passes on who the token is for.
+	// An *Error it returns is the answer, for a good token that can't be used.
 	Valid func(ctx context.Context, token string) (bool, error)
 	// SlowRoutes are the routes that get ProbeTimeout to answer.
 	SlowRoutes   []string
@@ -191,6 +192,10 @@ func (k *Kit) Authenticate(_ context.Context, input *openapi3filter.Authenticati
 		return errors.New("missing bearer token")
 	}
 	valid, err := k.Valid(input.RequestValidationInput.Request.Context(), token)
+	var refused *Error
+	if errors.As(err, &refused) {
+		return refused
+	}
 	if err != nil {
 		return &authUnavailableError{err: err}
 	}
@@ -210,6 +215,11 @@ func (k *Kit) ValidationError(_ context.Context, err error, w http.ResponseWrite
 	var unavailable *authUnavailableError
 	if errors.As(err, &unavailable) {
 		k.WriteError(w, r, unavailable.err)
+		return
+	}
+	var refused *Error
+	if errors.As(err, &refused) {
+		WriteProblem(w, refused.Problem)
 		return
 	}
 

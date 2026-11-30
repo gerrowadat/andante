@@ -53,6 +53,7 @@ has its own.
 | `--probe-timeout` | `ANDANTE_PROBE_TIMEOUT` | `5m` | Time allowed for a probe, which waits out `--crawl-interval` between pages |
 | `--replay-min-dated-share` | `ANDANTE_REPLAY_MIN_DATED_SHARE` | `0.9` | Share of a source's entries that need dates before replay works without a `default_gap` |
 | `--feed-rate-limit` | `ANDANTE_FEED_RATE_LIMIT` | `60` | Requests a feed token may make per hour |
+| `--token-miss-limit` | `ANDANTE_TOKEN_MISS_LIMIT` | `600` | Feed URLs, invites and API tokens that don't exist one address (an IPv6 /64) may present per hour, in bursts of as many. Past it, that address gets 429 for any token until it has waited. See [deploying](deploying.md#what-the-proxy-should-limit) |
 
 Durations use Go's format (`500ms`, `5s`, `2m`) and must be positive.
 
@@ -65,8 +66,9 @@ Durations use Go's format (`500ms`, `5s`, `2m`) and must be positive.
 | `--base-url` | `ANDANTE_BASE_URL` | required | This instance's public URL, named in the `User-Agent` |
 | `--listen` | `ANDANTE_CATALOGUE_LISTEN` | `127.0.0.1:8082` | The API, `/healthz`, `/readyz` and `/metrics` |
 | `--write-timeout` | `ANDANTE_CATALOGUE_WRITE_TIMEOUT` | `60s` | Must be over 30s, because a held `/changes` request can last that long |
-
 | `--probe-timeout` | `ANDANTE_PROBE_TIMEOUT` | `5m` | Time allowed for a probe |
+| `--probes-at-once` | `ANDANTE_PROBES_AT_ONCE` | `4` | Probes and discoveries that can run at once, for everyone. Past it, the answer is 429, and `andante_catalogue_probes_refused_total` counts it |
+| `--crawl-ports` | `ANDANTE_CRAWL_PORTS` | `80,443` | Ports the crawler may connect to, or `any`. Applies after redirects too. A test or a site on a LAN usually needs `any` along with `--crawl-allow-private` |
 
 It also takes `--log-format`, `--log-level`, `--log-history`, `--read-header-timeout`, `--read-timeout`,
 `--idle-timeout`, `--shutdown-timeout` and `--readiness-timeout`, as above. How the crawl settings

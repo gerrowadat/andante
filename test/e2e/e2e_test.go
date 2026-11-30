@@ -32,7 +32,7 @@ import (
 const version = "v0.0.0-e2e"
 
 // crawlFlags let the catalogue crawl the loopback fixture sites, quickly.
-var crawlFlags = []string{"--crawl-allow-private", "--crawl-interval=1ms", "--crawl-poll-interval=20ms"}
+var crawlFlags = []string{"--crawl-allow-private", "--crawl-ports=any", "--crawl-interval=1ms", "--crawl-poll-interval=20ms"}
 
 func build(t *testing.T, name string) string {
 	t.Helper()
@@ -220,8 +220,8 @@ func TestTwoServersShareOneDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if applied != 8 {
-		t.Errorf("recorded %d migrations, want 8", applied)
+	if applied != 10 {
+		t.Errorf("recorded %d migrations, want 10", applied)
 	}
 }
 
@@ -379,7 +379,7 @@ func TestProbeOutlivesTheWriteTimeout(t *testing.T) {
 	bin := buildServer(t)
 	site := sitetest.Serve(t, "comiccontrol")
 	// Five pages at this interval take far longer than the write timeout.
-	catalogue := startCatalogue(t, build(t, "andante-catalogue"), storetest.DSN(t), "--crawl-allow-private", "--crawl-interval=100ms")
+	catalogue := startCatalogue(t, build(t, "andante-catalogue"), storetest.DSN(t), "--crawl-allow-private", "--crawl-ports=any", "--crawl-interval=100ms")
 	catalogue.waitReady(t)
 	p := startServer(t, bin, storetest.DSN(t), catalogue.flag(), "--write-timeout=200ms")
 	p.waitReady(t)

@@ -267,8 +267,10 @@ func (a *app) settingsCmd() *cobra.Command {
 		for i, t := range s.Themes {
 			themes[i] = t.Name
 		}
-		w.printf("Require two-factor:\t%t\nWho can invite:\t%s\nInvite limit:\t%d\nPassword min length:\t%d\nPassword non-letters:\t%d\nPassword classes:\t%d\nTheme:\t%s\nThemes:\t%s\n",
-			s.RequireTwoFactor, s.WhoCanInvite, s.InviteLimit, s.PasswordMinLength, s.PasswordNonLetters, s.PasswordClasses, s.Theme, strings.Join(themes, ", "))
+		w.printf("Require two-factor:\t%t\nWho can invite:\t%s\nInvite limit:\t%d\nWho can add sources:\t%s\nSource limit:\t%d a day\n"+
+			"Password min length:\t%d\nPassword non-letters:\t%d\nPassword classes:\t%d\nTheme:\t%s\nThemes:\t%s\n",
+			s.RequireTwoFactor, s.WhoCanInvite, s.InviteLimit, s.WhoCanAddSources, s.SourceLimit,
+			s.PasswordMinLength, s.PasswordNonLetters, s.PasswordClasses, s.Theme, strings.Join(themes, ", "))
 	}
 	settings := operation(&cobra.Command{
 		Use:   "settings",
@@ -287,6 +289,8 @@ func (a *app) settingsCmd() *cobra.Command {
 		requireTwoFactor bool
 		whoCanInvite     string
 		inviteLimit      int32
+		whoCanAdd        string
+		sourceLimit      int32
 		minLength        int32
 		nonLetters       int32
 		classes          int32
@@ -307,6 +311,13 @@ func (a *app) settingsCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("invite-limit") {
 				patch.InviteLimit = &inviteLimit
+			}
+			if cmd.Flags().Changed("who-can-add-sources") {
+				who := client.WhoCanAddSources(whoCanAdd)
+				patch.WhoCanAddSources = &who
+			}
+			if cmd.Flags().Changed("source-limit") {
+				patch.SourceLimit = &sourceLimit
 			}
 			if cmd.Flags().Changed("password-min-length") {
 				patch.PasswordMinLength = &minLength
@@ -330,6 +341,8 @@ func (a *app) settingsCmd() *cobra.Command {
 	set.Flags().BoolVar(&requireTwoFactor, "require-two-factor", false, "make everyone who logs in to the website with a password set up two-factor")
 	set.Flags().StringVar(&whoCanInvite, "who-can-invite", "", "who can invite people: admins or users")
 	set.Flags().Int32Var(&inviteLimit, "invite-limit", 0, "how many unused invite places a user can have out at once")
+	set.Flags().StringVar(&whoCanAdd, "who-can-add-sources", "", "who can add sources: admins or users")
+	set.Flags().Int32Var(&sourceLimit, "source-limit", 0, "how many sources a user can add a day")
 	set.Flags().Int32Var(&minLength, "password-min-length", 0, "the fewest characters a new password can have, 8 to 128")
 	set.Flags().Int32Var(&nonLetters, "password-non-letters", 0, "how many characters of a new password can't be letters: digits, symbols or spaces")
 	set.Flags().Int32Var(&classes, "password-classes", 0,

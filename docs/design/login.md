@@ -73,6 +73,9 @@ Rate limits by account are how a stranger locks someone out, so there are three 
 | An address on one account | 3 | The same |
 | An account, from anywhere | 20 | One a minute |
 
+An IPv6 address counts as its /64, because one host usually has a whole /64 and can use a new
+address for every guess. People sharing a /64 share its free tries, which is rare enough to accept.
+
 The first two only ever touch the address doing the guessing. The third is for guessing from a lot of
 addresses, and it only delays, by about a minute. An address the user has had a session from in the last
 30 days skips it, so a stranger can't keep them out from where they normally log in.
@@ -125,13 +128,28 @@ because they're random and a slow hash buys nothing, and each is marked used in 
 
 Between the password and the code, the browser holds a cookie sealed with `--secret` that says who
 got their password right, good for 10 minutes. Nothing is stored, and the session only exists once
-the code is right. A wrong code counts against the same throttle as a wrong password, so guessing a
-million codes goes no faster than guessing a password.
+the code is right. A wrong code counts against the same throttle as a wrong password, including the
+limit on the account from anywhere, so guessing a million codes goes no faster than guessing a
+password, from one address or from many.
+
+Pages that ask a logged-in person for their password or a code again, to change the password or turn
+two-factor off, count wrong answers against the same throttle. Otherwise a stolen session cookie
+could be used to guess the code that turns two-factor off.
 
 An admin can require two-factor. Someone logged in with a password who hasn't set it up is sent to
 set it up, and every other page refuses them until they have. That's checked on every request, in
-the same query that finds the session, so turning it on takes effect at once. It doesn't touch API
-tokens, which are their own credential.
+the same query that finds the session, so turning it on takes effect at once. The same goes for API
+tokens: a token belonging to someone with a password who hasn't set two-factor up gets a 403 saying
+so, until they have, on the website. Otherwise a token made before the requirement, or a stolen one,
+would carry on as if it had never been turned on. Someone without a password, who logs in with the
+provider or only uses the API, isn't affected, as on the website.
+
+An API token can be given an expiry when it's made (`expires_at`, or `andante api-token add
+--days`). There's no default, because the command line and scripts are what tokens are for, and a
+token that stops working one day breaks them. Once expired, a token is as good as one that never
+existed. It can always be revoked, and it doesn't count as a working token when revoking the last
+one. A token that will expire does count, until it does: someone who keeps only those makes a new
+one on the website when they run out.
 
 ## OpenID Connect
 

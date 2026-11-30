@@ -153,3 +153,24 @@ func (s *site) inviteSettings(w http.ResponseWriter, r *http.Request, v visitor)
 	s.audit(r.Context(), v.session.Name, "settings.changed", "invite-limit."+strconv.FormatInt(limit, 10), s.client(r))
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
 }
+
+// sourceSettings changes who can add sources, and how many a day.
+func (s *site) sourceSettings(w http.ResponseWriter, r *http.Request, v visitor) {
+	who := store.SourcesByAdmins
+	if r.PostForm.Get("users") == "1" {
+		who = store.SourcesByUsers
+	}
+	limit, err := strconv.ParseInt(r.PostForm.Get("limit"), 10, 32)
+	if err != nil || limit < 0 || limit > store.MaxSourceLimit {
+		s.showUsers(w, r, v, http.StatusUnprocessableEntity, "The number of sites a day is a whole number, 0 to "+strconv.Itoa(store.MaxSourceLimit)+".", nil)
+		return
+	}
+	l := int32(limit)
+	if err := s.opts.Store.SetSourceSettings(r.Context(), &who, &l); err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.audit(r.Context(), v.session.Name, "settings.changed", "sources."+who, s.client(r))
+	s.audit(r.Context(), v.session.Name, "settings.changed", "source-limit."+strconv.FormatInt(limit, 10), s.client(r))
+	http.Redirect(w, r, "/users", http.StatusSeeOther)
+}

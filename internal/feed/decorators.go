@@ -97,9 +97,15 @@ func (enclosureDecorator) Applies(entry db.Entry) bool {
 }
 
 func enclosures(entry db.Entry) []Enclosure {
-	var out []Enclosure
+	var all []Enclosure
 	// As with extra, a bad value loses that and no more.
-	_ = json.Unmarshal(entry.Enclosures, &out)
+	_ = json.Unmarshal(entry.Enclosures, &all)
+	var out []Enclosure
+	for _, enclosure := range all {
+		if enclosure.URL = webOnly(enclosure.URL); enclosure.URL != "" {
+			out = append(out, enclosure)
+		}
+	}
 	return out
 }
 
@@ -109,7 +115,7 @@ func (enclosureDecorator) Decorate(ctx ItemContext, item *Item) {
 		item.Duration = time.Duration(ctx.Entry.Duration.Microseconds)*time.Microsecond +
 			time.Duration(ctx.Entry.Duration.Days)*24*time.Hour
 	}
-	item.Image = text(item.Extra, "itunes:image")
+	item.Image = webOnly(text(item.Extra, "itunes:image"))
 	if item.ContentHTML == "" && ctx.Entry.Summary != nil {
 		item.ContentHTML = "<p>" + html.EscapeString(*ctx.Entry.Summary) + "</p>"
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/gerrowadat/andante/internal/buildinfo"
+	"github.com/gerrowadat/andante/internal/clientip"
 	"github.com/gerrowadat/andante/internal/config"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -378,4 +379,61 @@ func TestARootPathCoversBothListeners(t *testing.T) {
 			t.Errorf("%s = %d, want %d", url, code, want)
 		}
 	}
+}
+
+func TestAnUntrustedProxyIsCountedAndLogged(t *testing.T) {
+	clients, err := clientip.New([]string{"10.0.0.0/8"}) // Not the loopback these requests come from.
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := prometheus.NewRegistry()
+	logs := &lockedBuffer{}
+	s, err := New(testConfig(), Deps{Ready: alwaysReady, Registry: reg, Logger: slog.New(slog.NewTextHandler(logs, nil)), Clients: clients})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	address := "http://" + s.PublicAddr().String() + "/"
+	get(t, address) // Not forwarded, so not counted.
+	for range 2 {
+		req, err := http.NewRequest(http.MethodGet, address, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Forwarded-For", "198.51.100.1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+	}
+	if got := counterValue(t, reg, "andante_untrusted_forwarded_requests_total"); got != 2 {
+		t.Errorf("counted %v, want 2", got)
+	}
+	if got := strings.Count(logs.String(), "--trusted-proxies"); got != 1 {
+		t.Errorf("warned %d times, want once:\n%s", got, logs.String())
+	}
+}
+
+// counterValue reads a registered counter with no labels.
+func counterValue(t *testing.T, reg *prometheus.Registry, name string) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range families {
+		if f.GetName() == name {
+			return f.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+	t.Fatalf("no metric %s", name)
+	return 0
 }

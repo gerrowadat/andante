@@ -7,10 +7,12 @@ package db
 
 import (
 	"context"
+	"time"
 )
 
 const countActiveAPITokens = `-- name: CountActiveAPITokens :one
-SELECT count(*) FROM api_tokens WHERE user_id = $1 AND revoked_at IS NULL
+SELECT count(*) FROM api_tokens
+WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
 `
 
 func (q *Queries) CountActiveAPITokens(ctx context.Context, userID int64) (int64, error) {
@@ -21,7 +23,7 @@ func (q *Queries) CountActiveAPITokens(ctx context.Context, userID int64) (int64
 }
 
 const getAPIToken = `-- name: GetAPIToken :one
-SELECT id, user_id, token_hash, label, created_at, revoked_at, last_used_at FROM api_tokens WHERE id = $1 AND user_id = $2
+SELECT id, user_id, token_hash, label, created_at, revoked_at, last_used_at, expires_at FROM api_tokens WHERE id = $1 AND user_id = $2
 `
 
 type GetAPITokenParams struct {
@@ -40,14 +42,18 @@ func (q *Queries) GetAPIToken(ctx context.Context, arg GetAPITokenParams) (ApiTo
 		&i.CreatedAt,
 		&i.RevokedAt,
 		&i.LastUsedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
 
 const getActiveAPITokenByHash = `-- name: GetActiveAPITokenByHash :one
-SELECT t.id, t.token_hash, u.id AS user_id, u.role, u.name
+SELECT t.id, t.token_hash, u.id AS user_id, u.role, u.name,
+       (coalesce((SELECT require_totp FROM settings), false)
+        AND u.password_hash IS NOT NULL AND u.totp_enabled_at IS NULL)::boolean AS needs_totp
 FROM api_tokens t JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND u.disabled_at IS NULL
+  AND (t.expires_at IS NULL OR t.expires_at > now())
 `
 
 type GetActiveAPITokenByHashRow struct {
@@ -56,6 +62,7 @@ type GetActiveAPITokenByHashRow struct {
 	UserID    int64
 	Role      string
 	Name      string
+	NeedsTotp bool
 }
 
 func (q *Queries) GetActiveAPITokenByHash(ctx context.Context, tokenHash []byte) (GetActiveAPITokenByHashRow, error) {
@@ -67,22 +74,29 @@ func (q *Queries) GetActiveAPITokenByHash(ctx context.Context, tokenHash []byte)
 		&i.UserID,
 		&i.Role,
 		&i.Name,
+		&i.NeedsTotp,
 	)
 	return i, err
 }
 
 const insertAPIToken = `-- name: InsertAPIToken :one
-INSERT INTO api_tokens (user_id, token_hash, label) VALUES ($1, $2, $3) RETURNING id, user_id, token_hash, label, created_at, revoked_at, last_used_at
+INSERT INTO api_tokens (user_id, token_hash, label, expires_at) VALUES ($1, $2, $3, $4) RETURNING id, user_id, token_hash, label, created_at, revoked_at, last_used_at, expires_at
 `
 
 type InsertAPITokenParams struct {
 	UserID    int64
 	TokenHash []byte
 	Label     string
+	ExpiresAt *time.Time
 }
 
 func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) (ApiToken, error) {
-	row := q.db.QueryRow(ctx, insertAPIToken, arg.UserID, arg.TokenHash, arg.Label)
+	row := q.db.QueryRow(ctx, insertAPIToken,
+		arg.UserID,
+		arg.TokenHash,
+		arg.Label,
+		arg.ExpiresAt,
+	)
 	var i ApiToken
 	err := row.Scan(
 		&i.ID,
@@ -92,12 +106,13 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		&i.CreatedAt,
 		&i.RevokedAt,
 		&i.LastUsedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT id, user_id, token_hash, label, created_at, revoked_at, last_used_at FROM api_tokens WHERE user_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, user_id, token_hash, label, created_at, revoked_at, last_used_at, expires_at FROM api_tokens WHERE user_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListAPITokensParams struct {
@@ -123,6 +138,7 @@ func (q *Queries) ListAPITokens(ctx context.Context, arg ListAPITokensParams) ([
 			&i.CreatedAt,
 			&i.RevokedAt,
 			&i.LastUsedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}

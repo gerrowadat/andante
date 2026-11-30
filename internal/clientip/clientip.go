@@ -70,3 +70,23 @@ func (r *Resolver) IP(req *http.Request) string {
 	}
 	return current.String()
 }
+
+// UntrustedForward reports whether a request says it was forwarded, with
+// X-Forwarded-For or Forwarded, by a peer that isn't a trusted proxy, and returns that
+// peer. Behind a proxy that hasn't been named, every request looks like it comes from
+// the proxy, which is worth telling an operator about.
+func (r *Resolver) UntrustedForward(req *http.Request) (string, bool) {
+	if req.Header.Get("X-Forwarded-For") == "" && req.Header.Get("Forwarded") == "" {
+		return "", false
+	}
+	host, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		host = req.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host, true
+	}
+	peer = peer.Unmap()
+	return peer.String(), !r.isTrusted(peer)
+}

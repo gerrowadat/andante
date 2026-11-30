@@ -27,6 +27,7 @@ import (
 	"github.com/gerrowadat/andante/internal/stacktest"
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/storetest"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/internal/web"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -74,6 +75,8 @@ type fixture struct {
 	server   *httptest.Server
 	oidc     *web.OIDCOptions
 	setup    *bootstrap.Service
+	// misses is shared with the feeds and the API in the server. Nil gets a generous one.
+	misses *throttle.Misses
 	// stopping is the server shutting down, as far as the website knows.
 	stopping chan struct{}
 	mu       sync.Mutex
@@ -110,10 +113,14 @@ func (f *fixture) serve(t *testing.T, baseURL string, passwordLogin bool) {
 	}
 	f.registry = prometheus.NewRegistry()
 	f.stopping = make(chan struct{})
+	if f.misses == nil {
+		f.misses = throttle.NewMisses(1000)
+	}
 	f.server = httptest.NewServer(web.New(web.Options{
 		Store: f.store, Hasher: f.hasher, Clients: clients, BaseURL: baseURL, PasswordLogin: passwordLogin,
 		Registry: f.registry, Logger: slog.New(slog.DiscardHandler), Now: f.clock,
 		App: f.stack.App, DefaultTimezone: "UTC", Box: box, OIDC: f.oidc, Bootstrap: f.setup, Stopping: f.stopping,
+		Misses: f.misses,
 	}))
 	t.Cleanup(f.server.Close)
 }
@@ -788,5 +795,39 @@ func TestARootPathReachesLinksAndCookies(t *testing.T) {
 	}
 	if strings.Contains(page, `href="/sources"`) {
 		t.Errorf("home links outside the root: %s", page)
+	}
+}
+
+func TestAnAddressPresentingUnknownInvitesIsHeldUp(t *testing.T) {
+	f := newFixture(t)
+	f.misses = throttle.NewMisses(2)
+	f.serve(t, "https://andante.example", true)
+	_, raw, err := f.store.CreateInvite(t.Context(), store.Holder, store.InviteRequest{Name: "alex", Role: store.RoleUser}, f.clock())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.do(t, http.MethodGet, "/invite/nope", nil, away, ""); got.status != http.StatusNotFound {
+		t.Fatalf("an unknown invite: %d", got.status)
+	}
+	if got := f.do(t, http.MethodPost, "/invite/nope", url.Values{"password": {phrase}}, away, ""); got.status != http.StatusNotFound {
+		t.Fatalf("using an unknown invite: %d", got.status)
+	}
+	if got := f.do(t, http.MethodGet, "/invite/"+raw, nil, away, ""); got.status != http.StatusTooManyRequests || got.header.Get("Retry-After") == "" {
+		t.Errorf("a good invite from the address that missed: %d", got.status)
+	}
+	if got, err := testutil.GatherAndCount(f.registry, "andante_invite_uses_total"); err != nil || got == 0 {
+		t.Fatalf("invite uses counted: %d, %v", got, err)
+	}
+	if err := testutil.GatherAndCompare(f.registry, strings.NewReader(`
+		# HELP andante_invite_uses_total Invites used, by result: ok, refused when the link was used up, withdrawn or out of date, or held when the address has asked for too many that don't exist.
+		# TYPE andante_invite_uses_total counter
+		andante_invite_uses_total{result="held"} 1
+		andante_invite_uses_total{result="refused"} 1
+	`), "andante_invite_uses_total"); err != nil {
+		t.Error(err)
+	}
+	if got := f.do(t, http.MethodGet, "/invite/"+raw, nil, home, ""); got.status != http.StatusOK {
+		t.Errorf("a good invite from elsewhere: %d", got.status)
 	}
 }

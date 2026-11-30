@@ -113,6 +113,8 @@ func serve(ctx context.Context, cfg config.Catalogue, logger *slog.Logger) error
 		RobotsTTL:    cfg.RobotsTTL,
 		MaxBody:      cfg.CrawlMaxBody,
 		AllowPrivate: cfg.CrawlAllowPrivate,
+		Ports:        cfg.AllowedPorts(),
+		Registry:     reg,
 	})
 	// The crawl and the API stop together: a crawl never holds up the API, and the API
 	// ending for any reason ends the crawl.
@@ -124,7 +126,7 @@ func serve(ctx context.Context, cfg config.Catalogue, logger *slog.Logger) error
 		Stopping: ctx,
 		Store:    st, Strategies: registry, Prober: prober,
 		Token: cfg.APIToken, Registry: reg, Logger: logger, ProbeTimeout: cfg.ProbeTimeout,
-		Logs: logs,
+		Logs: logs, ProbesAtOnce: cfg.ProbesAtOnce,
 	})
 	if err != nil {
 		return err

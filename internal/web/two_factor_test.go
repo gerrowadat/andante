@@ -135,6 +135,15 @@ func TestTwoFactor(t *testing.T) {
 		t.Errorf("turning it off with a wrong code: %d", got.status)
 	}
 	f.advance(time.Minute)
+
+	// A stolen session can't be used to guess the code that turns it off.
+	for range 3 {
+		f.post(t, dave, "/account/two-factor/off", url.Values{"code": {"000000"}})
+	}
+	if got := f.post(t, dave, "/account/two-factor/off", url.Values{"code": {f.code(t, secret)}}); got.status != http.StatusTooManyRequests || got.header.Get("Retry-After") == "" {
+		t.Errorf("guessing the code to turn it off: %d", got.status)
+	}
+	f.advance(16 * time.Minute)
 	if got := f.post(t, dave, "/account/two-factor/off", url.Values{"code": {f.code(t, secret)}}); got.status != http.StatusSeeOther {
 		t.Errorf("turning it off: %d", got.status)
 	}
@@ -179,5 +188,36 @@ func TestAdminsCanRequireTwoFactor(t *testing.T) {
 	}
 	if got := f.get(t, bob, "/sources"); got.status != http.StatusOK {
 		t.Errorf("bob once it's optional: %d", got.status)
+	}
+}
+
+// TestCodeGuessingFromManyAddresses checks the limit on one account applies to the code
+// as well as the password, because whoever reaches the code already has the password.
+func TestCodeGuessingFromManyAddresses(t *testing.T) {
+	f := newFixture(t)
+	dave := f.person(t, "dave", false)
+	secret, _ := f.enrol(t, dave)
+
+	// The password step goes through first everywhere, so that what's refused is the code.
+	pending := make([]string, 25)
+	for i := range pending {
+		got := f.login(t, "dave", phrase, "198.51.100."+strconv.Itoa(10+i))
+		if got.cookies[pendingName] == nil {
+			t.Fatalf("password from address %d: %d", i, got.status)
+		}
+		pending[i] = got.cookies[pendingName].Value
+	}
+	last := 0
+	for i, value := range pending {
+		last = f.do(t, http.MethodPost, "/login/code", url.Values{"code": {"000000"}}, "198.51.100."+strconv.Itoa(10+i), "", "Cookie", pendingName+"="+value).status
+	}
+	if last != http.StatusTooManyRequests {
+		t.Errorf("guessing codes from many addresses: %d", last)
+	}
+
+	// An address dave has logged in from before isn't held up.
+	f.advance(30 * time.Second)
+	if got := f.secondStep(t, "dave", f.code(t, secret)); got.status != http.StatusSeeOther || got.cookie == nil {
+		t.Errorf("dave from home: %d", got.status)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gerrowadat/andante/internal/httpapi"
 	"github.com/gerrowadat/andante/internal/logring"
@@ -23,7 +24,10 @@ import (
 	"github.com/gerrowadat/andante/internal/replica"
 	"github.com/gerrowadat/andante/internal/schedule"
 	"github.com/gerrowadat/andante/internal/store"
+	"github.com/gerrowadat/andante/internal/throttle"
 	"github.com/gerrowadat/andante/pkg/client"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // Errors a caller turns into its own kind of refusal.
@@ -43,6 +47,53 @@ type App struct {
 	Logger    *slog.Logger
 	// LogRing is what the server has logged lately. Nil keeps nothing.
 	LogRing *logring.Ring
+	// Looks limits how many sites one person can be looking at to add, at once, over
+	// the website and the API together, so they share one. It's required.
+	Looks *throttle.Running
+	// Metrics counts what's refused. The website and the API share one. Nil counts
+	// nothing.
+	Metrics *Metrics
+}
+
+// Metrics counts adding sources and looking at sites that was refused.
+type Metrics struct {
+	refused *prometheus.CounterVec
+}
+
+// NewMetrics registers the App's metrics.
+func NewMetrics(reg prometheus.Registerer) *Metrics {
+	return &Metrics{refused: promauto.With(reg).NewCounterVec(prometheus.CounterOpts{
+		Name: "andante_adding_refused_total",
+		Help: "Sources and looks at sites refused, by what (source or look) and why (not_allowed, daily_limit or running).",
+	}, []string{"what", "reason"})}
+}
+
+func (a *App) refused(what, reason string) {
+	if a.Metrics != nil {
+		a.Metrics.refused.WithLabelValues(what, reason).Inc()
+	}
+}
+
+// LooksEach is how many sites one person can be looking at at once, by default.
+const LooksEach = 3
+
+// ErrLookingEnough is someone who's looking at as many sites as they can at once.
+var ErrLookingEnough = errors.New("you're looking at enough sites already; wait for one to finish")
+
+// StartLook takes a place for someone to look at a site, with a probe or a discovery.
+// Call end when it's done.
+func (a *App) StartLook(ctx context.Context, actor store.Actor) (end func(), err error) {
+	if err := a.CanAddSources(ctx, actor); err != nil {
+		if errors.Is(err, ErrCantAddSources) {
+			a.refused("look", "not_allowed")
+		}
+		return nil, err
+	}
+	if !a.Looks.Start(actor.UserID) {
+		a.refused("look", "running")
+		return nil, ErrLookingEnough
+	}
+	return func() { a.Looks.End(actor.UserID) }, nil
 }
 
 // caughtUp brings the copy up to date after a change to the catalogue, so that the
@@ -114,10 +165,56 @@ func (a *App) Adjust(ctx context.Context, actor store.Actor, id int64, adjustmen
 	return adjusted, nil
 }
 
-// CreateSource adds a source. Anyone can.
-func (a *App) CreateSource(ctx context.Context, create replica.SourceCreate) (client.Source, error) {
+// ErrCantAddSources is someone who isn't allowed to add sources, because the site's
+// settings say only admins can.
+var ErrCantAddSources = errors.New("only an admin can add sources here")
+
+// CanAddSources reports whether someone can add a source at all, which is also whether
+// they can look at sites to add. It doesn't say whether they've used up today's.
+func (a *App) CanAddSources(ctx context.Context, actor store.Actor) error {
+	if actor.Admin {
+		return nil
+	}
+	settings, err := a.Store.GetSourceSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if settings.Who != store.SourcesByUsers {
+		return ErrCantAddSources
+	}
+	return nil
+}
+
+// CreateSource adds a source, if the site's settings let actor, and counts it against
+// their limit for the day. Admins have no limit.
+func (a *App) CreateSource(ctx context.Context, actor store.Actor, create replica.SourceCreate) (client.Source, error) {
+	if err := a.CanAddSources(ctx, actor); err != nil {
+		if errors.Is(err, ErrCantAddSources) {
+			a.refused("source", "not_allowed")
+		}
+		return client.Source{}, err
+	}
+	var reserved int64
+	if !actor.Admin {
+		settings, err := a.Store.GetSourceSettings(ctx)
+		if err != nil {
+			return client.Source{}, err
+		}
+		if reserved, err = a.Store.ReserveSourceAddition(ctx, actor, settings.Limit, time.Now()); err != nil {
+			if errors.Is(err, store.ErrSourceLimit) {
+				a.refused("source", "daily_limit")
+			}
+			return client.Source{}, err
+		}
+	}
 	created, err := a.Catalogue.CreateSource(ctx, create)
 	if err != nil {
+		if reserved != 0 {
+			// It wasn't added, so it doesn't count. A failure here only costs them a place.
+			if err := a.Store.ReleaseSourceAddition(context.WithoutCancel(ctx), reserved); err != nil {
+				a.Logger.Warn("could not give back a place to add a source", "error", err)
+			}
+		}
 		return client.Source{}, err
 	}
 	a.caughtUp(ctx)
@@ -208,14 +305,14 @@ func (e *ErrDuplicate) Error() string { return "this serial is already a source"
 
 // CreateSourceNamed adds a source with a slug made from its title, adding a number
 // when the slug is taken. A source that already exists is an *ErrDuplicate.
-func (a *App) CreateSourceNamed(ctx context.Context, create replica.SourceCreate) (client.Source, error) {
+func (a *App) CreateSourceNamed(ctx context.Context, actor store.Actor, create replica.SourceCreate) (client.Source, error) {
 	base := SlugOf(create.Title)
 	for attempt := 1; attempt <= slugAttempts; attempt++ {
 		create.Slug = base
 		if attempt > 1 {
 			create.Slug += "-" + strconv.Itoa(attempt)
 		}
-		created, err := a.CreateSource(ctx, create)
+		created, err := a.CreateSource(ctx, actor, create)
 		var p *httpapi.Error
 		switch {
 		case err == nil:

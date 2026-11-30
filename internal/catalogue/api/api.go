@@ -66,7 +66,12 @@ type Options struct {
 	Stopping context.Context
 	// Logs is what GET /logs reads. Nil keeps nothing.
 	Logs *logring.Ring
+	// ProbesAtOnce is how many probes and discoveries can run at once, for everyone.
+	// Zero means defaultProbesAtOnce.
+	ProbesAtOnce int
 }
+
+const defaultProbesAtOnce = 4
 
 type handler struct {
 	store        *store.Store
@@ -77,6 +82,9 @@ type handler struct {
 	stopping     context.Context //nolint:containedctx // It's the service's lifetime, not a request's.
 	logs         *logring.Ring
 	logger       *slog.Logger
+	// looks holds a place for each probe or discovery running.
+	looks chan struct{}
+	busy  prometheus.Counter
 }
 
 // New returns the API. Mount it at BasePath.
@@ -103,6 +111,14 @@ func New(opts Options) (http.Handler, error) {
 	if h.logger == nil {
 		h.logger = slog.New(slog.DiscardHandler)
 	}
+	if opts.ProbesAtOnce <= 0 {
+		opts.ProbesAtOnce = defaultProbesAtOnce
+	}
+	h.looks = make(chan struct{}, opts.ProbesAtOnce)
+	h.busy = promauto.With(opts.Registry).NewCounter(prometheus.CounterOpts{
+		Name: "andante_catalogue_probes_refused_total",
+		Help: "Probes and discoveries refused because --probes-at-once were already running.",
+	})
 	if h.logs == nil {
 		h.logs = logring.New(0, prometheus.NewRegistry())
 	}
@@ -403,11 +419,33 @@ func (h *handler) ClearDemand(ctx context.Context, r gen.ClearDemandRequestObjec
 	return gen.ClearDemand204Response{}, nil
 }
 
+// errBusy is the answer when as many probes and discoveries are running as can.
+var errBusy = httpapi.NewProblem(http.StatusTooManyRequests, httpapi.TypeBlank,
+	"the catalogue is already looking at as many sites as it does at once; try again in a minute")
+
+// startLook takes a place for a probe or discovery, or returns errBusy. The caller
+// gives it back with endLook.
+func (h *handler) startLook() error {
+	select {
+	case h.looks <- struct{}{}:
+		return nil
+	default:
+		h.busy.Inc()
+		return errBusy
+	}
+}
+
+func (h *handler) endLook() { <-h.looks }
+
 func (h *handler) CreateProbe(ctx context.Context, r gen.CreateProbeRequestObject) (gen.CreateProbeResponseObject, error) {
 	strategy, config, err := h.checkConfig(r.Body.Config)
 	if err != nil {
 		return nil, err
 	}
+	if err := h.startLook(); err != nil {
+		return nil, err
+	}
+	defer h.endLook()
 	req := discovery.ProbeRequest{Strategy: strategy, Config: config, Kind: string(client.Page), Limit: defaultProbeLimit}
 	if r.Body.DefaultKind != nil {
 		req.Kind = string(*r.Body.DefaultKind)
@@ -464,9 +502,14 @@ func (h *handler) CreateDiscovery(ctx context.Context, r gen.CreateDiscoveryRequ
 	if r.Body.Limit != nil {
 		limit = int(*r.Body.Limit)
 	}
+	if err := h.startLook(); err != nil {
+		return nil, err
+	}
 	if wantsStream(ctx) {
+		// The stream gives its place back when it ends.
 		return h.streamDiscovery(ctx, r.Body.URL, limit), nil
 	}
+	defer h.endLook()
 
 	ctx, cancel := context.WithTimeout(ctx, h.probeTimeout)
 	defer cancel()

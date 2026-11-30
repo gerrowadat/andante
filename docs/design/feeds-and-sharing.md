@@ -153,3 +153,9 @@ export can be handed to a friend.
   which only someone with the URL has, and is good for 10 to 20 minutes.
 - **Item summaries are escaped, not rendered.** Only `content_html` is trusted as HTML,
   because it is sanitised when stored.
+- **Only http and https URLs reach a feed.** Links, images, enclosures and the podcast
+  namespace's links come from other people's pages and feeds, and a `javascript:` or `data:`
+  URL among them is dropped when the feed is built, rather than trusting every reader to.
+- **A feed response says it's not a page.** It's sent with `X-Content-Type-Options: nosniff`
+  and `Content-Security-Policy: default-src 'none'; sandbox`, which readers ignore and which
+  stop a browser that opens one from running anything in it.

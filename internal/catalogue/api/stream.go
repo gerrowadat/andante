@@ -61,6 +61,7 @@ func accepts(header, mediaType string) bool {
 func (h *handler) streamDiscovery(ctx context.Context, address string, limit int) gen.CreateDiscoveryResponseObject {
 	reader, writer := io.Pipe()
 	go func() {
+		defer h.endLook()
 		ctx, cancel := context.WithTimeout(ctx, h.probeTimeout)
 		defer cancel()
 		// A pipe gates each Write, so the beat and the stages can't interleave.

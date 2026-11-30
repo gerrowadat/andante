@@ -20,7 +20,7 @@
   <ul>
     <li><a href="{{root}}/">Your reads</a></li>
     <li><a href="{{root}}/sources">Browse</a></li>
-    <li><a href="{{root}}/add">Add</a></li>
+    {{if .CanAddSources}}<li><a href="{{root}}/add">Add</a></li>{{end}}
     {{if .CanInvite}}<li><a href="{{root}}/invites">Invites</a></li>{{end}}
     {{if .Admin}}<li><a href="{{root}}/users">Users</a></li>
     <li><a href="{{root}}/logs">Logs</a></li>{{end}}

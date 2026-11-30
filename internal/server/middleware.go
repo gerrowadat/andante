@@ -7,8 +7,48 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime/debug"
+	"sync"
 	"time"
+
+	"github.com/gerrowadat/andante/internal/clientip"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
+
+// forwardWarningGap is how often the warning about an untrusted proxy is logged. Every
+// request would say the same thing.
+const forwardWarningGap = time.Hour
+
+// watchForwarding counts and logs requests that a proxy forwarded without being
+// named in --trusted-proxies. They mean every login looks like it comes from the
+// proxy, so one person's wrong guesses throttle everyone.
+func watchForwarding(clients *clientip.Resolver, reg prometheus.Registerer, logger *slog.Logger, next http.Handler) http.Handler {
+	untrusted := promauto.With(reg).NewCounter(prometheus.CounterOpts{
+		Name: "andante_untrusted_forwarded_requests_total",
+		Help: "Requests with X-Forwarded-For or Forwarded from a peer not in --trusted-proxies.",
+	})
+	var (
+		mu   sync.Mutex
+		last time.Time
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if peer, ok := clients.UntrustedForward(r); ok {
+			untrusted.Inc()
+			mu.Lock()
+			due := time.Since(last) >= forwardWarningGap
+			if due {
+				last = time.Now()
+			}
+			mu.Unlock()
+			if due {
+				logger.Warn("a request was forwarded by a proxy that isn't trusted, so its X-Forwarded-For is ignored and "+
+					"every request through it looks like it comes from the proxy; if it's yours, add it to --trusted-proxies",
+					"peer", peer)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 type statusRecorder struct {
 	http.ResponseWriter

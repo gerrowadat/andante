@@ -107,7 +107,7 @@ func podcastLink(extra map[string]any, key string) *rssPodcastLink {
 	if !ok {
 		return nil
 	}
-	link := &rssPodcastLink{URL: text(object, "url"), Type: text(object, "type")}
+	link := &rssPodcastLink{URL: webOnly(text(object, "url")), Type: text(object, "type")}
 	if link.URL == "" {
 		return nil
 	}
