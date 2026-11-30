@@ -127,6 +127,7 @@ var routes = []route{
 	{pattern: "GET /logs", admin: true, handle: (*site).logs},
 	{pattern: "POST /users/invite", admin: true, handle: (*site).resetLink},
 	{pattern: "POST /users/invite-settings", admin: true, handle: (*site).inviteSettings},
+	{pattern: "POST /users/source-settings", admin: true, handle: (*site).sourceSettings},
 	{pattern: "POST /users/password-policy", admin: true, handle: (*site).passwordPolicy},
 	{pattern: "POST /users/theme", admin: true, handle: (*site).setTheme},
 	{pattern: "GET /invites", handle: (*site).invites},
@@ -173,14 +174,15 @@ func staticHandler() http.Handler {
 
 // pageData is what every logged-in page gets, around its own data.
 type pageData struct {
-	Title, Me, CSRF, Error, Notice string
-	Admin, CanInvite               bool
-	Refresh                        int
-	Data                           any
+	Title, Me, CSRF, Error, Notice  string
+	Admin, CanInvite, CanAddSources bool
+	Refresh                         int
+	Data                            any
 }
 
 func (s *site) show(w http.ResponseWriter, v visitor, status int, t *template.Template, p pageData) {
 	p.Me, p.Admin, p.CanInvite, p.CSRF = v.session.Name, v.actor.Admin, v.session.CanInvite, csrfFor(v.raw)
+	p.CanAddSources = v.session.CanAddSources
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := s.views[t].ExecuteTemplate(w, "layout", p); err != nil {

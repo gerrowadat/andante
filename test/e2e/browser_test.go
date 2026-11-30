@@ -105,7 +105,7 @@ func headless(t *testing.T, scripts bool) context.Context {
 func loggedIn(t *testing.T) (string, *browser, *process, *process) {
 	t.Helper()
 	const token = "a-bootstrap-token-of-at-least-32-characters"
-	catalogue := startCatalogue(t, build(t, "andante-catalogue"), storetest.DSN(t), "--crawl-allow-private", "--crawl-interval=1s", "--crawl-poll-interval=20ms")
+	catalogue := startCatalogue(t, build(t, "andante-catalogue"), storetest.DSN(t), "--crawl-allow-private", "--crawl-ports=any", "--crawl-interval=1s", "--crawl-poll-interval=20ms")
 	catalogue.waitReady(t)
 	// A plain http:// base URL, so that the session cookie isn't Secure, and the
 	// browser sends it back.

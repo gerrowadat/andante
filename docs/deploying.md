@@ -35,7 +35,10 @@ only the server and Prometheus can reach, or firewall the ports to them.
 
 The public listener is fine on the internet, behind a proxy that does TLS. Set
 `--trusted-proxies` to the proxy's address, or every login looks like it came from the proxy, and
-throttling treats them all as one address. Under Compose, that and the OpenID settings go in an
+throttling treats them all as one address. If a request arrives with `X-Forwarded-For` or
+`Forwarded` from a peer that isn't trusted, the server logs a warning naming the peer (at most once
+an hour) and counts it in `andante_untrusted_forwarded_requests_total`, and the example
+`AndanteUntrustedProxy` alert fires on a steady stream of them. Under Compose, that and the OpenID settings go in an
 `andante.env` next to `.env`. Copy it from `andante.env.example`.
 
 Each login can take 64 MiB, and two run at once, so leave room for that. The Nomad job allows for it.
@@ -48,6 +51,23 @@ clear, and the session cookie loses its `__Host-` prefix.
 
 A new database has no admin. [Bootstrapping](bootstrap.md) covers making one.
 [Configuration](configuration.md) has every setting.
+
+### What the Proxy Should Limit
+
+andante limits what costs it most or gives the most away: guessing at passwords, codes and the
+bootstrap token, each feed token's requests (`--feed-rate-limit`), and addresses that keep
+presenting feed URLs, invites or API tokens that don't exist (`--token-miss-limit`). Those don't
+limit the feeds as such per address, because feed readers such as Feedly and Inoreader poll
+everyone's feeds from a handful of addresses, and a limit per address would hit them first.
+
+Everything else is the proxy's job, the same as for any site:
+
+- connections and requests per address overall, generous enough for those feed readers,
+- request rate from a logged-in user's API token, if you don't trust your users,
+- slow clients holding connections open, if the proxy doesn't already deal with them.
+
+`/api/v1/version` and `/api/v1/openapi.json` need no token. The version is the image's tag, which is
+public anyway.
 
 ## Under a Path
 

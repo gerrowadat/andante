@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gerrowadat/andante/internal/api/gen"
 	"github.com/gerrowadat/andante/internal/store"
@@ -22,6 +23,7 @@ func apiToken(t db.ApiToken) (client.APIToken, error) {
 		CreatedAt:  t.CreatedAt,
 		RevokedAt:  nullableValue(t.RevokedAt),
 		LastUsedAt: nullableValue(t.LastUsedAt),
+		ExpiresAt:  nullableValue(t.ExpiresAt),
 	}, nil
 }
 
@@ -53,7 +55,10 @@ func (h *handler) ListAPITokens(ctx context.Context, r gen.ListAPITokensRequestO
 }
 
 func (h *handler) CreateAPIToken(ctx context.Context, r gen.CreateAPITokenRequestObject) (gen.CreateAPITokenResponseObject, error) {
-	token, raw, err := h.store.CreateAPIToken(ctx, actorOf(ctx), r.Body.Label)
+	if r.Body.ExpiresAt != nil && !r.Body.ExpiresAt.After(time.Now()) {
+		return nil, invalidRequest("expires_at has to be in the future")
+	}
+	token, raw, err := h.store.CreateAPIToken(ctx, actorOf(ctx), r.Body.Label, r.Body.ExpiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +67,7 @@ func (h *handler) CreateAPIToken(ctx context.Context, r gen.CreateAPITokenReques
 		ID:        token.ID,
 		Label:     token.Label,
 		CreatedAt: token.CreatedAt,
+		ExpiresAt: nullableValue(token.ExpiresAt),
 		Token:     raw,
 	}, nil
 }

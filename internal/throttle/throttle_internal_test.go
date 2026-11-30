@@ -56,3 +56,31 @@ func TestSweepingForgetsWhatsStale(t *testing.T) {
 		t.Errorf("strikes left = %d", len(th.strikes))
 	}
 }
+
+func TestAnIPv6AddressCountsAsItsSlash64(t *testing.T) {
+	for given, want := range map[string]string{
+		"2001:db8:1:2:3:4:5:6": "2001:db8:1:2::/64",
+		"2001:db8:1:2::ffff":   "2001:db8:1:2::/64",
+		"fe80::1%eth0":         "fe80::/64",
+		"203.0.113.7":          "203.0.113.7",
+		"::ffff:203.0.113.7":   "203.0.113.7",
+		"not an address":       "not an address",
+	} {
+		if got := Network(given); got != want {
+			t.Errorf("Network(%q) = %q, want %q", given, got, want)
+		}
+	}
+
+	// A new address in the same /64 for every guess is held up all the same.
+	th := New()
+	now := time.Now()
+	for i := range freeForPair + 1 {
+		th.Failed("2001:db8:1:2::"+strconv.Itoa(i+1), "dave", now)
+	}
+	if th.Wait("2001:db8:1:2::ffff", "dave", now) == 0 {
+		t.Error("another address in the /64 isn't held up")
+	}
+	if th.Wait("2001:db8:1:3::1", "dave", now) != 0 {
+		t.Error("the next /64 is held up")
+	}
+}

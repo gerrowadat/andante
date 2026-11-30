@@ -89,8 +89,12 @@ Status 401, with a `WWW-Authenticate` header. The bearer token is missing, unkno
 
 ## Who Sees What
 
-Sources are shared. Anyone can list them, add one or ask for a crawl. `GET /sources` takes `q`, which
-matches part of a title or slug, and `kind`.
+Sources are shared. Anyone can list them or ask for a crawl. Anyone can add one, or probe a site to
+add, unless the `who_can_add_sources` setting is `admins`, in which case they get 403. Someone who
+isn't an admin can add `source_limit` a day (20 to start with), counting an OPML import's, and gets
+429 past it. One person can have three probes and discoveries running at once, and the catalogue
+runs `--probes-at-once` for everyone. `GET /sources` takes `q`, which matches part of a title or
+slug, and `kind`.
 
 Reads and tokens are yours. Someone else's is a 404, so that an ID tells you nothing. `GET /reads` means
 your reads. An admin can reach anyone's, and `GET /reads?all=true` lists them all.

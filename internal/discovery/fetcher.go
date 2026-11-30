@@ -12,11 +12,14 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/temoto/robotstxt"
 )
 
@@ -30,6 +33,7 @@ const (
 var (
 	ErrDisallowed   = errors.New("disallowed by robots.txt")
 	ErrAddress      = errors.New("refused to connect to a private address")
+	ErrPort         = errors.New("refused to connect to a port that isn't allowed")
 	ErrScheme       = errors.New("only http and https URLs can be fetched")
 	ErrTooManyHops  = errors.New("too many redirects")
 	ErrBodyTooLarge = errors.New("response body is too large")
@@ -86,7 +90,18 @@ type FetcherOptions struct {
 	Clock        Clock
 	// AddressAllowed overrides which addresses may be dialled.
 	AddressAllowed func(netip.Addr) bool
+	// Ports are the ports that may be dialled. Empty allows any.
+	Ports []uint16
+	// MaxHosts is how many hosts' state to keep before forgetting idle ones. Zero means
+	// defaultMaxHosts.
+	MaxHosts int
+	// Registry, if set, gets a gauge of how many hosts there's state for.
+	Registry prometheus.Registerer
 }
+
+// defaultMaxHosts is how many hosts a Fetcher keeps state for before it forgets the
+// idle ones. A host it forgets only loses its cached robots.txt.
+const defaultMaxHosts = 1000
 
 // Fetcher is the one way andante requests other people's pages. Every strategy
 // shares one, so politeness holds per host across all of them.
@@ -96,6 +111,9 @@ type Fetcher struct {
 
 	mu    sync.Mutex
 	hosts map[string]*hostState
+	// found runs in acquire between finding a host and taking its slot. Tests use it to
+	// forget the host there.
+	found func(key string)
 }
 
 type hostState struct {
@@ -131,9 +149,15 @@ func NewFetcher(opts FetcherOptions) *Fetcher {
 		if !allowed(addrPort.Addr().Unmap()) {
 			return fmt.Errorf("%w: %s", ErrAddress, addrPort.Addr())
 		}
+		if len(opts.Ports) > 0 && !slices.Contains(opts.Ports, addrPort.Port()) {
+			return fmt.Errorf("%w: %d", ErrPort, addrPort.Port())
+		}
 		return nil
 	}}
-	return &Fetcher{
+	if opts.MaxHosts <= 0 {
+		opts.MaxHosts = defaultMaxHosts
+	}
+	f := &Fetcher{
 		opts:  opts,
 		hosts: make(map[string]*hostState),
 		client: &http.Client{
@@ -148,6 +172,13 @@ func NewFetcher(opts FetcherOptions) *Fetcher {
 			},
 		},
 	}
+	if opts.Registry != nil {
+		promauto.With(opts.Registry).NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "andante_crawl_hosts_tracked",
+			Help: "Hosts the crawler keeps politeness state and robots.txt for.",
+		}, func() float64 { return float64(f.Hosts()) })
+	}
+	return f
 }
 
 // PublicAddress reports whether an address is on the public internet. A source
@@ -206,10 +237,63 @@ func (f *Fetcher) host(key string) *hostState {
 	defer f.mu.Unlock()
 	h, ok := f.hosts[key]
 	if !ok {
+		if len(f.hosts) >= f.opts.MaxHosts {
+			f.forgetIdle()
+		}
 		h = &hostState{slot: make(chan struct{}, 1)}
 		f.hosts[key] = h
 	}
 	return h
+}
+
+// acquire takes the host's slot. A host can be forgotten between finding it and taking
+// its slot, and a request that went on with the forgotten one would have no spacing
+// from a request on its replacement, so it looks again until the one it holds is the
+// one in the map. forgetIdle can't drop a host whose slot is held.
+func (f *Fetcher) acquire(ctx context.Context, key string) (*hostState, error) {
+	for {
+		h := f.host(key)
+		if f.found != nil {
+			f.found(key)
+		}
+		select {
+		case h.slot <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		f.mu.Lock()
+		current := f.hosts[key] == h
+		f.mu.Unlock()
+		if current {
+			return h, nil
+		}
+		<-h.slot
+	}
+}
+
+// forgetIdle drops the hosts nothing is waiting on: none in flight, none backing off,
+// and none asked recently enough to need spacing. Forgetting one only loses its
+// robots.txt, which is fetched again next time. f.mu is held.
+func (f *Fetcher) forgetIdle() {
+	now := f.opts.Clock.Now()
+	for key, h := range f.hosts {
+		select {
+		case h.slot <- struct{}{}:
+		default:
+			continue // In use.
+		}
+		if !now.Before(h.blockedUntil) && !now.Before(h.lastRequest.Add(f.opts.Interval)) {
+			delete(f.hosts, key)
+		}
+		<-h.slot
+	}
+}
+
+// Hosts returns how many hosts the Fetcher is keeping state for.
+func (f *Fetcher) Hosts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.hosts)
 }
 
 // hop makes one request, holding the host's slot, and returns the page or where
@@ -223,11 +307,9 @@ func (f *Fetcher) hop(ctx context.Context, method, rawURL string, validators Val
 		return nil, "", fmt.Errorf("%w: %s", ErrScheme, rawURL)
 	}
 
-	h := f.host(u.Scheme + "://" + u.Host)
-	select {
-	case h.slot <- struct{}{}:
-	case <-ctx.Done():
-		return nil, "", ctx.Err()
+	h, err := f.acquire(ctx, u.Scheme+"://"+u.Host)
+	if err != nil {
+		return nil, "", err
 	}
 	defer func() { <-h.slot }()
 
@@ -258,6 +340,9 @@ func (f *Fetcher) hop(ctx context.Context, method, rawURL string, validators Val
 	if err != nil {
 		if errors.Is(err, ErrAddress) {
 			return nil, "", fmt.Errorf("%s: %w", u.Hostname(), ErrAddress)
+		}
+		if errors.Is(err, ErrPort) {
+			return nil, "", fmt.Errorf("%s: %w", u.Host, ErrPort)
 		}
 		return nil, "", fmt.Errorf("fetch %s: %w", rawURL, err)
 	}
@@ -397,6 +482,9 @@ func (f *Fetcher) fetchRobots(ctx context.Context, h *hostState, u *url.URL) err
 	if err != nil {
 		if errors.Is(err, ErrAddress) {
 			return fmt.Errorf("%s: %w", u.Hostname(), ErrAddress)
+		}
+		if errors.Is(err, ErrPort) {
+			return fmt.Errorf("%s: %w", u.Host, ErrPort)
 		}
 		return fmt.Errorf("fetch robots.txt of %s: %w", u.Host, err)
 	}

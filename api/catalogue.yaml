@@ -186,6 +186,10 @@ paths:
         step starts, then one `result` event (a DiscoveryResult) or one `error`
         event (a Problem), and then the stream ends. A request that's refused
         before it starts, such as one with a bad URL, is still a plain problem.
+
+
+        Only --probes-at-once probes and discoveries run at once, for everyone.
+        Past that, the answer is 429.
       requestBody:
         required: true
         content:
@@ -225,7 +229,9 @@ paths:
       summary: Dry-run discovery
       description: >-
         Runs discovery for a proposed source config and returns the first
-        entries with any extraction warnings. Saves nothing.
+        entries with any extraction warnings. Saves nothing. Only
+        --probes-at-once probes and discoveries run at once, for everyone.
+        Past that, the answer is 429.
       requestBody:
         required: true
         content:

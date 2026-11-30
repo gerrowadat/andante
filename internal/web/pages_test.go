@@ -120,7 +120,7 @@ func (f *fixture) source(t *testing.T, title string) int64 {
 	if err := config.FromFeedConfig(client.FeedConfig{Strategy: client.Feed, FeedURL: "https://" + strings.ToLower(strings.ReplaceAll(title, " ", "")) + ".example/rss"}); err != nil {
 		t.Fatal(err)
 	}
-	created, err := f.stack.App.CreateSourceNamed(ctx, replica.SourceCreate{SourceCreate: client.SourceCreate{
+	created, err := f.stack.App.CreateSourceNamed(ctx, store.Actor{Admin: true, Name: "test"}, replica.SourceCreate{SourceCreate: client.SourceCreate{
 		Title: title, HomeURL: "https://comic.example/", DefaultKind: client.Page, Config: config,
 	}})
 	if err != nil {
@@ -249,7 +249,7 @@ func TestNobodyReachesSomeoneElsesThings(t *testing.T) {
 	if err != nil || len(tokens) != 1 {
 		t.Fatalf("alice's links: %v, %v", tokens, err)
 	}
-	apiToken, _, err := f.store.CreateAPIToken(ctx, alice.actor, "laptop")
+	apiToken, _, err := f.store.CreateAPIToken(ctx, alice.actor, "laptop", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,6 +547,17 @@ func TestAddingASite(t *testing.T) {
 	if job == nil {
 		t.Fatalf("no candidate form: %s", found.body)
 	}
+	// Past the day's limit, it isn't added.
+	none, twenty := int32(0), int32(20)
+	if err := f.store.SetSourceSettings(t.Context(), nil, &none); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.post(t, alice, job[1], nil); got.status != http.StatusTooManyRequests || !strings.Contains(got.body, "as many sites as you can today") {
+		t.Errorf("adding past the limit: %d %s", got.status, got.body)
+	}
+	if err := f.store.SetSourceSettings(t.Context(), nil, &twenty); err != nil {
+		t.Fatal(err)
+	}
 	added := f.post(t, alice, job[1], nil)
 	if added.status != http.StatusSeeOther || !strings.HasSuffix(added.header.Get("Location"), "/track") {
 		t.Fatalf("add: %d %q %s", added.status, added.header.Get("Location"), added.body)
@@ -643,6 +654,14 @@ func TestTheAccountPage(t *testing.T) {
 		t.Errorf("logging in with the new password: %d", got.status)
 	}
 
+	// A stolen session can't be used to guess the password. Three wrong tries are free.
+	for range 4 {
+		f.post(t, alice, "/account/password", url.Values{"current": {"wrong"}, "password": {"a third long phrase"}})
+	}
+	if got := f.post(t, alice, "/account/password", url.Values{"current": {"another long phrase"}, "password": {"a third long phrase"}}); got.status != http.StatusTooManyRequests || got.header.Get("Retry-After") == "" {
+		t.Errorf("guessing the current password: %d", got.status)
+	}
+
 	made := f.post(t, alice, "/account/tokens", url.Values{"label": {"laptop"}})
 	if made.status != http.StatusOK || !strings.Contains(made.body, "only shown once") {
 		t.Fatalf("make a token: %d %s", made.status, made.body)
@@ -654,7 +673,18 @@ func TestTheAccountPage(t *testing.T) {
 	if got := f.post(t, alice, "/account/tokens/"+strconv.FormatInt(tokens[0].ID, 10)+"/revoke", nil); got.status != http.StatusConflict {
 		t.Errorf("revoking the last API token: %d", got.status)
 	}
+
+	// A token made with an expiry, over the API, says when, and that it's run out.
+	past := f.clock().Add(-time.Minute)
+	if _, _, err := f.store.CreateAPIToken(ctx, alice.actor, "short-lived", &past); err != nil {
+		t.Fatal(err)
+	}
+	if page := f.get(t, alice, "/account"); !strings.Contains(page.body, ">expired<") || !strings.Contains(page.body, stampOf(past)) {
+		t.Errorf("an expired token on the account page: %s", page.body)
+	}
 }
+
+func stampOf(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 func TestTheReadPageShowsReleasesAsTheyHappen(t *testing.T) {
 	f := newFixture(t)
@@ -670,5 +700,43 @@ func TestTheReadPageShowsReleasesAsTheyHappen(t *testing.T) {
 	got := f.get(t, alice, "/reads/"+strconv.FormatInt(view.Read.ID, 10))
 	if !strings.Contains(got.body, "Saturdays at 09:00 (Europe/Dublin)") || !strings.Contains(got.body, "2 of 5") {
 		t.Errorf("the read's page: %s", got.body)
+	}
+}
+
+func TestAddingSitesFollowsTheSettings(t *testing.T) {
+	f := newFixture(t)
+	admin := f.person(t, "ada", true)
+	alice := f.person(t, "alice", false)
+
+	if page := f.get(t, alice, "/add"); page.status != http.StatusOK || !strings.Contains(page.body, `href="/add"`) {
+		t.Errorf("to start with, alice's add page: %d", page.status)
+	}
+	if got := f.post(t, admin, "/users/source-settings", url.Values{"limit": {"5"}}); got.status != http.StatusSeeOther {
+		t.Fatalf("admins only: %d %s", got.status, got.body)
+	}
+	settings, err := f.store.GetSourceSettings(t.Context())
+	if err != nil || settings != (store.SourceSettings{Who: store.SourcesByAdmins, Limit: 5}) {
+		t.Errorf("settings = %+v, %v", settings, err)
+	}
+	page := f.get(t, alice, "/add")
+	if page.status != http.StatusForbidden || strings.Contains(page.body, `href="/add"`) || strings.Contains(page.body, `action="/add"`) {
+		t.Errorf("alice's add page, with admins only: %d", page.status)
+	}
+	if got := f.post(t, alice, "/add", url.Values{"url": {"https://comic.example/"}}); got.status != http.StatusForbidden {
+		t.Errorf("alice looking at a site, with admins only: %d", got.status)
+	}
+	if page := f.get(t, admin, "/add"); page.status != http.StatusOK {
+		t.Errorf("an admin's add page: %d", page.status)
+	}
+	if page := f.get(t, admin, "/users"); !strings.Contains(page.body, `name="limit" value="5"`) {
+		t.Errorf("the users page doesn't show the limit")
+	}
+	for _, limit := range []string{"-1", "10001"} {
+		if got := f.post(t, admin, "/users/source-settings", url.Values{"users": {"1"}, "limit": {limit}}); got.status != http.StatusUnprocessableEntity {
+			t.Errorf("a limit of %s: %d", limit, got.status)
+		}
+	}
+	if got := f.post(t, alice, "/users/source-settings", url.Values{"users": {"1"}, "limit": {"9"}}); got.status != http.StatusForbidden {
+		t.Errorf("alice changing the settings: %d", got.status)
 	}
 }

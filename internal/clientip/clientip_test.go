@@ -54,3 +54,33 @@ func TestBadCIDR(t *testing.T) {
 		t.Error("accepted a bad CIDR")
 	}
 }
+
+func TestUntrustedForward(t *testing.T) {
+	r, err := clientip.New([]string{"10.0.0.0/8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, remote, header string
+		wantPeer             string
+		want                 bool
+	}{
+		{"no header", "192.0.2.1:1234", "", "", false},
+		{"X-Forwarded-For from a stranger", "192.0.2.1:1234", "X-Forwarded-For", "192.0.2.1", true},
+		{"Forwarded from a stranger", "[::ffff:192.0.2.1]:1234", "Forwarded", "192.0.2.1", true},
+		{"from a trusted proxy", "10.0.0.1:1234", "X-Forwarded-For", "10.0.0.1", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tt.remote
+			if tt.header != "" {
+				req.Header.Set(tt.header, "for=198.51.100.1")
+			}
+			peer, got := r.UntrustedForward(req)
+			if got != tt.want || (got && peer != tt.wantPeer) {
+				t.Errorf("UntrustedForward = %q, %v; want %q, %v", peer, got, tt.wantPeer, tt.want)
+			}
+		})
+	}
+}

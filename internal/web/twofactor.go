@@ -82,6 +82,17 @@ func (s *site) enterCode(w http.ResponseWriter, r *http.Request) {
 		s.tooMany(w, codePage, wait)
 		return
 	}
+	// Whoever is here has the password, so the limit on guessing from many addresses
+	// matters more here than it does for the password.
+	wait, err := s.strangerWait(ctx, p.Name, client.IP, now)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if wait > 0 {
+		s.tooMany(w, codePage, wait)
+		return
+	}
 	ok, err := s.checkCode(ctx, p.User, r.PostForm.Get("code"))
 	if err != nil {
 		s.fail(w, err)
@@ -196,12 +207,16 @@ func (s *site) enableTwoFactor(w http.ResponseWriter, r *http.Request, v visitor
 
 func (s *site) disableTwoFactor(w http.ResponseWriter, r *http.Request, v visitor) {
 	ctx := r.Context()
+	if s.recheckThrottled(w, r, v) {
+		return
+	}
 	ok, err := s.checkCode(ctx, v.actor.UserID, r.PostForm.Get("code"))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	if !ok {
+		s.recheckFailed(r, v)
 		s.codes.WithLabelValues("wrong").Inc()
 		s.audit(ctx, v.session.Name, "two-factor.off.failed", "", s.client(r))
 		s.showAccount(w, r, v, http.StatusUnauthorized, wrongCode, "", "")

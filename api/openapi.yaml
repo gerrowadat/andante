@@ -98,6 +98,7 @@ x-examples:
     created_at: 2026-11-05T07:00:00Z
     revoked_at: null
     last_used_at: 2026-11-05T07:05:00Z
+    expires_at: null
 paths:
   /openapi.json:
     get:
@@ -501,6 +502,8 @@ paths:
                 require_two_factor: false
                 who_can_invite: admins
                 invite_limit: 5
+                who_can_add_sources: users
+                source_limit: 20
                 password_min_length: 8
                 password_non_letters: 1
                 password_classes: 0
@@ -519,9 +522,12 @@ paths:
       description: >-
         Admins only. With require_two_factor, everyone who logs in to the website with a
         password has to set up two-factor before they can do anything else there. Logins
-        with an OpenID provider are left to the provider, and API tokens aren't affected.
+        with an OpenID provider are left to the provider. API tokens of people with a
+        password who haven't set it up get 403 until they have.
         With who_can_invite set to users, anyone with an account can invite people, up to
-        invite_limit unused places each. password_min_length, password_non_letters and
+        invite_limit unused places each. With who_can_add_sources set to admins, only
+        admins can add sources or look at sites to add; with users, a user can add up
+        to source_limit a day. password_min_length, password_non_letters and
         password_classes apply to passwords set from then on, not to ones people already
         have. password_non_letters can't be more than password_min_length.
         theme is the website's look, for everyone who hasn't picked one of their own with
@@ -545,6 +551,8 @@ paths:
                 require_two_factor: true
                 who_can_invite: admins
                 invite_limit: 5
+                who_can_add_sources: users
+                source_limit: 20
                 password_min_length: 8
                 password_non_letters: 1
                 password_classes: 0
@@ -596,7 +604,9 @@ paths:
       summary: Create a source
       description: >-
         Creates a source. Its strategy config is validated here rather than at
-        crawl time. Probe it first with createProbe.
+        crawl time. Probe it first with createProbe. Someone who isn't an admin gets
+        403 if the who_can_add_sources setting is admins, and 429 once they've added
+        source_limit sources in the last 24 hours.
       requestBody:
         required: true
         content:
@@ -914,7 +924,9 @@ paths:
         Takes a site's address and returns ranked candidate sources, each tried
         with a probe. Saves nothing. If the catalogue already has the serial it
         says so, without making a request. This keeps to the crawl interval, so
-        it can take minutes.
+        it can take minutes. One person can have three probes and discoveries
+        running at once, over this API and the website together, and the
+        catalogue runs only so many for everyone; past either, the answer is 429.
       requestBody:
         required: true
         content:
@@ -953,7 +965,10 @@ paths:
       summary: Dry-run discovery
       description: >-
         Runs discovery for a proposed source config and returns the first
-        entries with any extraction warnings. Saves nothing.
+        entries with any extraction warnings. Saves nothing. One person can have
+        three probes and discoveries running at once, over this API and the
+        website together, and the catalogue runs only so many for everyone; past
+        either, the answer is 429.
       requestBody:
         required: true
         content:
@@ -1272,7 +1287,9 @@ paths:
       summary: Import sources from OPML
       description: >-
         Creates a feed-strategy source in the paused state for each outline, so
-        nothing crawls until each one is probed and enabled.
+        nothing crawls until each one is probed and enabled. Each counts against
+        source_limit, and an outline past it is invalid. Someone who can't add
+        sources at all gets 403.
       requestBody:
         required: true
         content:
@@ -1324,7 +1341,9 @@ paths:
       operationId: createAPIToken
       tags: [tokens]
       summary: Create an API token
-      description: Creates an API token. The raw token appears only in this response.
+      description: >-
+        Creates an API token. The raw token appears only in this response. It works
+        until it's revoked, or until expires_at if that's given.
       requestBody:
         required: true
         content:
@@ -1368,7 +1387,12 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: An API token (RFC 6750). Separate from feed tokens.
+      description: >-
+        An API token (RFC 6750). Separate from feed tokens. When an admin requires
+        two-factor, a token belonging to someone with a password who hasn't set it up
+        gets 403 until they have, on the website. An address that keeps
+        presenting tokens that don't exist gets 429, with Retry-After, for any
+        request with a token, until it has waited.
   parameters:
     ID:
       name: id
@@ -1640,7 +1664,7 @@ components:
           description: A theme's name, or empty to follow the site's.
     Settings:
       type: object
-      required: [require_two_factor, who_can_invite, invite_limit, password_min_length, password_non_letters, password_classes, theme, themes]
+      required: [require_two_factor, who_can_invite, invite_limit, who_can_add_sources, source_limit, password_min_length, password_non_letters, password_classes, theme, themes]
       properties:
         require_two_factor:
           type: boolean
@@ -1648,6 +1672,10 @@ components:
           $ref: "#/components/schemas/WhoCanInvite"
         invite_limit:
           $ref: "#/components/schemas/InviteLimit"
+        who_can_add_sources:
+          $ref: "#/components/schemas/WhoCanAddSources"
+        source_limit:
+          $ref: "#/components/schemas/SourceLimit"
         password_min_length:
           $ref: "#/components/schemas/PasswordMinLength"
         password_non_letters:
@@ -1685,6 +1713,10 @@ components:
           $ref: "#/components/schemas/WhoCanInvite"
         invite_limit:
           $ref: "#/components/schemas/InviteLimit"
+        who_can_add_sources:
+          $ref: "#/components/schemas/WhoCanAddSources"
+        source_limit:
+          $ref: "#/components/schemas/SourceLimit"
         password_min_length:
           $ref: "#/components/schemas/PasswordMinLength"
         password_non_letters:
@@ -1728,6 +1760,21 @@ components:
       description: >-
         How many unused places a user who isn't an admin can have out at once,
         counting each use left on each of their invites.
+    WhoCanAddSources:
+      type: string
+      enum: [admins, users]
+      description: >-
+        Who can add sources, and look at sites to add with probes and discoveries.
+        Adding a source points the crawler at a site, and sources are shared. It's
+        users to start with.
+    SourceLimit:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 10000
+      description: >-
+        How many sources a user who isn't an admin can add in 24 hours, including
+        those an OPML import adds. It's 20 to start with. Admins have no limit.
     InviteCreate:
       type: object
       additionalProperties: false
@@ -2635,6 +2682,10 @@ components:
         last_used_at:
           type: [string, "null"]
           format: date-time
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the token stops working, or null if it never does.
     APITokenCreate:
       type: object
       additionalProperties: false
@@ -2643,6 +2694,10 @@ components:
         label:
           type: string
           minLength: 1
+        expires_at:
+          type: string
+          format: date-time
+          description: When the token stops working, which has to be in the future. Without it, it works until it's revoked.
     IssuedAPIToken:
       type: object
       required: [id, label, created_at, token]
@@ -2654,6 +2709,9 @@ components:
           type: string
         created_at:
           type: string
+          format: date-time
+        expires_at:
+          type: [string, "null"]
           format: date-time
         token:
           type: string

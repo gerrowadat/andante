@@ -142,6 +142,7 @@ Each export issues a new token per read.
 
 ```sh
 andante api-token add --label laptop     # shown only once
+andante api-token add --label ci --days 90   # stops working after 90 days
 andante api-token list
 andante api-token rm 2
 ```
@@ -164,6 +165,7 @@ andante logs --catalogue --source my-comic
 andante settings                         # admins only
 andante settings set --require-two-factor
 andante settings set --who-can-invite users --invite-limit 5
+andante settings set --who-can-add-sources users --source-limit 10   # sources a user can add a day
 andante settings set --password-min-length 12 --password-non-letters 2 --password-classes 3
 andante settings set --theme paper       # for everyone who hasn't picked their own
 ```

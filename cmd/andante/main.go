@@ -360,22 +360,37 @@ func (a *app) apiCmd() *cobra.Command {
 func (a *app) apiTokenCmd() *cobra.Command {
 	tokens := &cobra.Command{Use: "api-token", Short: "Manage API tokens."}
 
-	var label string
+	var (
+		label string
+		days  int
+	)
 	add := operation(&cobra.Command{
 		Use:   "add",
 		Short: "Create an API token. It is shown only once.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			resp, err := a.client.CreateAPITokenWithResponse(cmd.Context(), client.APITokenCreate{Label: label})
+			body := client.APITokenCreate{Label: label}
+			if days < 0 {
+				return errors.New("--days can't be negative")
+			}
+			if days > 0 {
+				expires := time.Now().AddDate(0, 0, days).UTC()
+				body.ExpiresAt = &expires
+			}
+			resp, err := a.client.CreateAPITokenWithResponse(cmd.Context(), body)
 			if err != nil {
 				return err
 			}
 			return a.show(resp.StatusCode(), resp.Body, func(w *table) {
 				w.printf("ID:\t%d\nToken:\t%s\n", resp.JSON201.ID, resp.JSON201.Token)
+				if !resp.JSON201.ExpiresAt.IsNull() && resp.JSON201.ExpiresAt.IsSpecified() {
+					w.printf("Expires:\t%s\n", stamp(resp.JSON201.ExpiresAt))
+				}
 			})
 		},
 	}, "createAPIToken")
 	add.Flags().StringVar(&label, "label", "", "what the token is for")
+	add.Flags().IntVar(&days, "days", 0, "how many days it works for (default: until it's revoked)")
 	_ = add.MarkFlagRequired("label")
 
 	var p page
@@ -389,9 +404,9 @@ func (a *app) apiTokenCmd() *cobra.Command {
 				return err
 			}
 			return a.show(resp.StatusCode(), resp.Body, func(w *table) {
-				w.println("ID\tLABEL\tLAST USED\tREVOKED")
+				w.println("ID\tLABEL\tLAST USED\tEXPIRES\tREVOKED")
 				for _, t := range resp.JSON200.Items {
-					w.printf("%d\t%s\t%s\t%s\n", t.ID, t.Label, stamp(t.LastUsedAt), stamp(t.RevokedAt))
+					w.printf("%d\t%s\t%s\t%s\t%s\n", t.ID, t.Label, stamp(t.LastUsedAt), stamp(t.ExpiresAt), stamp(t.RevokedAt))
 				}
 				a.more(resp.JSON200.Next)
 			})

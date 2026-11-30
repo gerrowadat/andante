@@ -100,7 +100,7 @@ func TestInvitingFromThePage(t *testing.T) {
 		t.Errorf("using a withdrawn link: %d", got.status)
 	}
 	want := `
-		# HELP andante_invite_uses_total Invites used, by result: ok, or refused when the link was used up, withdrawn or out of date.
+		# HELP andante_invite_uses_total Invites used, by result: ok, refused when the link was used up, withdrawn or out of date, or held when the address has asked for too many that don't exist.
 		# TYPE andante_invite_uses_total counter
 		andante_invite_uses_total{result="ok"} 3
 		andante_invite_uses_total{result="refused"} 1

@@ -10,5 +10,5 @@
 </tr>{{end}}</tbody>
 </table></div>
 {{else}}
-<p>Nothing yet. <a href="{{root}}/sources">Browse</a> what's here already, or <a href="{{root}}/add">add a site</a> by its address.</p>
+<p>Nothing yet. <a href="{{root}}/sources">Browse</a> what's here already{{if $.CanAddSources}}, or <a href="{{root}}/add">add a site</a> by its address{{end}}.</p>
 {{end}}{{end}}

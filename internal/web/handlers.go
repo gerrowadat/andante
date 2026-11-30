@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -861,6 +862,11 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 		s.fail(w, err)
 		return
 	}
+	sources, err := s.opts.Store.GetSourceSettings(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	policy, err := s.opts.Store.GetPasswordPolicy(r.Context())
 	if err != nil {
 		s.fail(w, err)
@@ -877,6 +883,8 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 		RequireTwoFactor bool
 		UsersInvite      bool
 		InviteLimit      int32
+		UsersAddSources  bool
+		SourceLimit      int32
 		Policy           password.Policy
 		Shortest, Most   int
 		Kinds            int
@@ -885,6 +893,7 @@ func (s *site) showUsers(w http.ResponseWriter, r *http.Request, v visitor, stat
 	}{
 		Theme: current, Themes: theme.MustBuiltin().All(),
 		Invite: invite, RequireTwoFactor: required, UsersInvite: invites.Who == store.InvitesByUsers, InviteLimit: invites.Limit,
+		UsersAddSources: sources.Who == store.SourcesByUsers, SourceLimit: sources.Limit,
 		Policy: policy, Shortest: password.Shortest, Most: password.MaxLength, Kinds: password.Kinds,
 	}
 	for _, u := range users {
@@ -1074,9 +1083,9 @@ type sessionRow struct {
 }
 
 type apiTokenRow struct {
-	ID                int64
-	Label, Made, Used string
-	Revoked           bool
+	ID                         int64
+	Label, Made, Used, Expires string
+	Revoked, Expired           bool
 }
 
 func (s *site) showAccount(w http.ResponseWriter, r *http.Request, v visitor, status int, problem, notice, newToken string) {
@@ -1120,7 +1129,10 @@ func (s *site) showAccount(w http.ResponseWriter, r *http.Request, v visitor, st
 	}
 	for _, t := range tokens {
 		made := t.CreatedAt
-		data.Tokens = append(data.Tokens, apiTokenRow{ID: t.ID, Label: t.Label, Made: stamp(&made), Used: stamp(t.LastUsedAt), Revoked: t.RevokedAt != nil})
+		data.Tokens = append(data.Tokens, apiTokenRow{
+			ID: t.ID, Label: t.Label, Made: stamp(&made), Used: stamp(t.LastUsedAt), Expires: stamp(t.ExpiresAt),
+			Revoked: t.RevokedAt != nil, Expired: t.ExpiresAt != nil && !t.ExpiresAt.After(s.opts.Now()),
+		})
 	}
 	s.show(w, v, status, accountView, pageData{Title: "Your account", Error: problem, Notice: notice, Data: data})
 }
@@ -1129,14 +1141,36 @@ func (s *site) account(w http.ResponseWriter, r *http.Request, v visitor) {
 	s.showAccount(w, r, v, http.StatusOK, "", "", "")
 }
 
+// recheckThrottled refuses, for a while, someone who keeps getting their own password or
+// code wrong on a page that asks for it again, so that a stolen session can't be used
+// to guess at either. It shares the login's count for the address and the account.
+func (s *site) recheckThrottled(w http.ResponseWriter, r *http.Request, v visitor) bool {
+	wait := s.throttle.Wait(s.opts.Clients.IP(r), v.session.Name, s.opts.Now())
+	if wait <= 0 {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	s.showAccount(w, r, v, http.StatusTooManyRequests, "Too many tries. Wait a bit and try again.", "", "")
+	return true
+}
+
+// recheckFailed counts a wrong password or code given while logged in.
+func (s *site) recheckFailed(r *http.Request, v visitor) {
+	s.throttle.Failed(s.opts.Clients.IP(r), v.session.Name, s.opts.Now())
+}
+
 func (s *site) changePassword(w http.ResponseWriter, r *http.Request, v visitor) {
 	ctx := r.Context()
+	if s.recheckThrottled(w, r, v) {
+		return
+	}
 	_, ok, err := s.checkPassword(ctx, v.session.Name, r.PostForm.Get("current"))
 	if err != nil {
 		http.Error(w, "too busy; try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
 	if !ok {
+		s.recheckFailed(r, v)
 		s.audit(ctx, v.session.Name, "password.change.failed", "", s.client(r))
 		s.showAccount(w, r, v, http.StatusUnauthorized, "That isn't your current password.", "", "")
 		return
@@ -1190,7 +1224,7 @@ func (s *site) addAPIToken(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.showAccount(w, r, v, http.StatusUnprocessableEntity, "Give the token a label.", "", "")
 		return
 	}
-	_, raw, err := s.opts.Store.CreateAPIToken(r.Context(), v.actor, label)
+	_, raw, err := s.opts.Store.CreateAPIToken(r.Context(), v.actor, label, nil)
 	if err != nil {
 		s.fail(w, err)
 		return

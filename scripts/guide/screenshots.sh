@@ -59,7 +59,7 @@ docker run -d --name guide-catalogue --network "$net" --network-alias catalogue 
   -e ANDANTE_CATALOGUE_DATABASE_URL='postgres://andante:andante@guide-postgres:5432/catalogue?sslmode=disable' \
   -e ANDANTE_CATALOGUE_LISTEN=:8082 -e ANDANTE_CATALOGUE_TOKEN="$catalogue_token" \
   -e ANDANTE_BASE_URL=https://andante.example \
-  -e ANDANTE_CRAWL_ALLOW_PRIVATE=1 -e ANDANTE_CRAWL_INTERVAL=200ms -e ANDANTE_CRAWL_POLL_INTERVAL=1s \
+  -e ANDANTE_CRAWL_ALLOW_PRIVATE=1 -e ANDANTE_CRAWL_PORTS=any -e ANDANTE_CRAWL_INTERVAL=200ms -e ANDANTE_CRAWL_POLL_INTERVAL=1s \
   "$image" >/dev/null
 docker run -d --name guide-andante --network "$net" \
   -e ANDANTE_DATABASE_URL='postgres://andante:andante@guide-postgres:5432/andante?sslmode=disable' \

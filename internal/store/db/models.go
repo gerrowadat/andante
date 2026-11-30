@@ -18,6 +18,7 @@ type ApiToken struct {
 	CreatedAt  time.Time
 	RevokedAt  *time.Time
 	LastUsedAt *time.Time
+	ExpiresAt  *time.Time
 }
 
 type AuditLog struct {
@@ -156,6 +157,8 @@ type Setting struct {
 	PasswordNonLetters int32
 	PasswordClasses    int32
 	Theme              string
+	WhoCanAddSources   string
+	SourceLimit        int32
 }
 
 type Source struct {
@@ -173,6 +176,12 @@ type Source struct {
 	LastCrawledAt *time.Time
 	LastError     *string
 	CreatedAt     time.Time
+}
+
+type SourceAddition struct {
+	ID     int64
+	UserID int64
+	At     time.Time
 }
 
 type SyncState struct {

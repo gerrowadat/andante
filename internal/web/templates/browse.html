@@ -20,6 +20,6 @@
 </table></div>
 {{with $.Data.Next}}<p><a href="{{root}}{{.}}">Next page</a></p>{{end}}
 {{else}}
-<p>Nothing matches. You can <a href="{{root}}/add">add a site</a> by its address.</p>
+<p>Nothing matches.{{if $.CanAddSources}} You can <a href="{{root}}/add">add a site</a> by its address.{{end}}</p>
 {{end}}
 </div>{{end}}

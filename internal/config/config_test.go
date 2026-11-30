@@ -73,6 +73,7 @@ func TestEnvVars(t *testing.T) {
 		"ANDANTE_PROBE_TIMEOUT":          "15s",
 		"ANDANTE_REPLAY_MIN_DATED_SHARE": "0.5",
 		"ANDANTE_FEED_RATE_LIMIT":        "16",
+		"ANDANTE_TOKEN_MISS_LIMIT":       "17",
 		"ANDANTE_OIDC_ISSUER":            "https://idp.example",
 		"ANDANTE_OIDC_CLIENT_ID":         "andante",
 		"ANDANTE_OIDC_CLIENT_SECRET":     "shh",
@@ -94,7 +95,7 @@ func TestEnvVars(t *testing.T) {
 		ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second,
 		WriteTimeout: 4 * time.Second, IdleTimeout: 5 * time.Second, ShutdownTimeout: 6 * time.Second,
 		ReadinessTimeout: 7 * time.Second, ProbeTimeout: 15 * time.Second,
-		CatalogueURL: "http://catalogue.env:8082/v1", CatalogueToken: "catalogue-token", DemandInterval: 17 * time.Second, ReplayMinDatedShare: 0.5, FeedRateLimit: 16,
+		CatalogueURL: "http://catalogue.env:8082/v1", CatalogueToken: "catalogue-token", DemandInterval: 17 * time.Second, ReplayMinDatedShare: 0.5, FeedRateLimit: 16, TokenMissLimit: 17,
 		OIDCIssuer: "https://idp.example", OIDCClientID: "andante", OIDCClientSecret: "shh",
 		OIDCAllowedDomain: []string{"example.com", "example.org"}, OIDCAllowedGroup: []string{"readers"},
 		BootstrapToken: secret,
@@ -149,6 +150,7 @@ func TestRejected(t *testing.T) {
 		{"zero readiness timeout", []string{db, base, cat, tok, key, "--readiness-timeout=0s"}, "readiness-timeout"},
 		{"share above one", []string{db, base, cat, tok, key, "--replay-min-dated-share=1.5"}, "replay-min-dated-share"},
 		{"zero rate limit", []string{db, base, cat, tok, key, "--feed-rate-limit=0"}, "feed-rate-limit"},
+		{"zero miss limit", []string{db, base, cat, tok, key, "--token-miss-limit=0"}, "token-miss-limit"},
 		{"OIDC with no issuer", []string{db, base, cat, tok, key, "--oidc-client-id=a"}, "oidc-issuer"},
 		{"allowed domain with no issuer", []string{db, base, cat, tok, key, "--oidc-allowed-domain=example.com"}, "oidc-issuer"},
 		{"plain HTTP issuer", []string{db, base, cat, tok, key, "--oidc-issuer=http://idp.example", "--oidc-client-id=a"}, "oidc-issuer"},
@@ -191,6 +193,9 @@ func TestCatalogueRejected(t *testing.T) {
 		{"non-positive body limit", []string{db, base, svc, "--crawl-max-body=0"}, "crawl-max-body"},
 		{"non-positive interval", []string{db, base, svc, "--crawl-interval=0s"}, "crawl-interval"},
 		{"negative log history", []string{db, base, svc, "--log-history=-1"}, "log-history"},
+		{"a port that isn't one", []string{db, base, svc, "--crawl-ports=80,http"}, "crawl-ports"},
+		{"port zero", []string{db, base, svc, "--crawl-ports=0"}, "crawl-ports"},
+		{"no probes at all", []string{db, base, svc, "--probes-at-once=0"}, "probes-at-once"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,6 +212,30 @@ func TestCatalogueRejected(t *testing.T) {
 				t.Error("the error quoted the password")
 			}
 		})
+	}
+}
+
+func TestAllowedPorts(t *testing.T) {
+	for given, want := range map[string][]uint16{
+		"80,443":      {80, 443},
+		"80,any":      nil,
+		" 8080 , 80 ": {8080, 80},
+	} {
+		c := Catalogue{CrawlPorts: strings.Split(given, ",")}
+		if got := c.AllowedPorts(); !reflect.DeepEqual(got, want) {
+			t.Errorf("AllowedPorts(%q) = %v, want %v", given, got, want)
+		}
+	}
+	var c Catalogue
+	parser, err := kong.New(&c, kong.Vars{"version": "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parser.Parse([]string{"--database-url=postgres://localhost/andante", "--base-url=https://andante.example/", "--api-token=abc"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.AllowedPorts(); !reflect.DeepEqual(got, []uint16{80, 443}) || c.ProbesAtOnce != 4 {
+		t.Errorf("defaults: ports %v, probes at once %d", got, c.ProbesAtOnce)
 	}
 }
 
