@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `SHA256SUMS`, the SBOM and the container image now have signed build provenance attestations, as
+  the archives already did, so `gh attestation verify` works on each of them. See
+  [verifying an artifact](docs/releasing.md#verifying-an-artifact).
+
 ### Security
 
 - Changing your password and turning two-factor off are throttled like logging in, so a stolen
