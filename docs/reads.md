@@ -40,7 +40,8 @@ occurrence releases. 07:00 stays 07:00 across daylight saving changes.
 | Mon/Wed/Fri | `FREQ=WEEKLY;BYDAY=MO,WE,FR;BYHOUR=8;BYMINUTE=0;BYSECOND=0` | 1 |
 | Two episodes for the weekend | `FREQ=WEEKLY;BYDAY=FR;BYHOUR=17;BYMINUTE=0;BYSECOND=0` | 2 |
 
-A rule can be at most hourly. A time that doesn't exist on a clock-change day moves an hour
+A rule can be at most hourly, with an `INTERVAL` of at most 1000, at most 1440 times of day and at
+most 500 characters. One that never occurs, such as the 30th of February, is refused. A time that doesn't exist on a clock-change day moves an hour
 later, and one that happens twice happens once, at the second.
 
 ### Replaying the Original Run

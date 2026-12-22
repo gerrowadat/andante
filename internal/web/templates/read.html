@@ -47,15 +47,16 @@
 {{define "summary"}}{{with .Data}}<div id="summary">
 <dl>
   <dt>Pace</dt><dd>{{.Pace}}</dd>
-  <dt>So far</dt><dd>{{.Released}} of {{.Indexed}} released{{if ne .State "active"}}, {{.State}}{{end}}</dd>
+  <dt>So far</dt><dd>{{.Released}} of {{.Indexed}} released{{if .Broken}}, stuck{{else if ne .State "active"}}, {{.State}}{{end}}</dd>
   {{with .Next}}<dt>Next</dt><dd><time datetime="{{.Machine}}">{{.Human}}</time></dd>{{end}}
 </dl>
-<h2>Change it</h2>
+{{if .Broken}}<p class="alert">This read's pace can't be worked out, so it won't release anything. Delete it and start again with another.</p>
+{{else}}<h2>Change it</h2>
 <div class="actions">
 {{if eq .State "paused"}}<form method="post" action="{{root}}/reads/{{.Read.ID}}/resume" hx-post="{{root}}/reads/{{.Read.ID}}/resume" hx-target="#summary" hx-select="#summary" hx-swap="outerHTML" hx-select-oob="#status:innerHTML,#history"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Resume</button></form>
 {{else}}<form method="post" action="{{root}}/reads/{{.Read.ID}}/pause" hx-post="{{root}}/reads/{{.Read.ID}}/pause" hx-target="#summary" hx-select="#summary" hx-swap="outerHTML" hx-select-oob="#status:innerHTML,#history"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Pause</button></form>{{end}}
 <form method="post" action="{{root}}/reads/{{.Read.ID}}/skip" hx-post="{{root}}/reads/{{.Read.ID}}/skip" hx-target="#summary" hx-select="#summary" hx-swap="outerHTML" hx-select-oob="#status:innerHTML,#history"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary">Release the next one now</button></form>
-</div>
+</div>{{end}}
 </div>{{end}}{{end}}
 
 {{define "history"}}<h2>History</h2>

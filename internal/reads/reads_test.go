@@ -20,6 +20,7 @@ import (
 	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/gerrowadat/andante/internal/store/storetest"
 	"github.com/gerrowadat/andante/pkg/client"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const dailyAt7 = "FREQ=DAILY;BYHOUR=7;BYMINUTE=0;BYSECOND=0"
@@ -346,6 +347,96 @@ func TestFurthest(t *testing.T) {
 	}
 	if got != 20 {
 		t.Errorf("Furthest = %d, want 20", got)
+	}
+}
+
+// breakRule gives a read a rule that would be refused now, as an older version could
+// have stored.
+func (f *fixture) breakRule(t *testing.T, id int64, rule string) {
+	t.Helper()
+	if _, err := f.store.Pool().Exec(t.Context(), "UPDATE read_segments SET rrule = $1 WHERE read_id = $2", rule, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func brokenCount(t *testing.T, reg *prometheus.Registry) float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() == "andante_reads_broken_total" {
+			return family.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+	t.Fatal("andante_reads_broken_total isn't registered")
+	return 0
+}
+
+func TestARefusedReadIsNotStored(t *testing.T) {
+	f := newFixture(t, 5)
+	for _, rule := range []string{"FREQ=HOURLY;INTERVAL=-1", "FREQ=MONTHLY;BYMONTHDAY=32", "FREQ=MONTHLY;BYDAY=+53MO"} {
+		bad := schedule.RRulePacing{RRule: rule, TimeZone: "UTC", PerRelease: 1}
+		_, err := f.service.Create(t.Context(), reads.CreateParams{UserID: f.actor.UserID, SourceID: f.source.ID, Name: "r", Pacing: bad, Initial: 1})
+		if !errors.Is(err, schedule.ErrInvalidPacing) {
+			t.Errorf("%s: %v", rule, err)
+		}
+	}
+	if views, err := f.service.List(t.Context(), f.actor, false, 0, 10); err != nil || len(views) != 0 {
+		t.Errorf("reads left behind: %d, %v", len(views), err)
+	}
+
+	v := f.create(t, daily())
+	bad := schedule.RRulePacing{RRule: "FREQ=HOURLY;INTERVAL=-1", TimeZone: "UTC", PerRelease: 1}
+	if _, err := f.service.Adjust(t.Context(), f.actor, v.Read.ID, schedule.Repace{Pacing: bad}); !errors.Is(err, schedule.ErrInvalidPacing) {
+		t.Errorf("Adjust = %v", err)
+	}
+	if rows, err := f.store.Segments(t.Context(), v.Read.ID); err != nil || len(rows) != 1 {
+		t.Errorf("segments after a refused adjustment: %d, %v", len(rows), err)
+	}
+}
+
+func TestABrokenReadOnlyAffectsItself(t *testing.T) {
+	f := newFixture(t, 50)
+	reg := prometheus.NewRegistry()
+	f.service = reads.New(reads.Options{Store: f.store, DefaultTimezone: "UTC", MinDatedShare: 0.9, Now: f.clock.Now, Registry: reg})
+	fine, broken := f.create(t, daily()), f.create(t, daily())
+	f.adjust(t, fine.Read.ID, schedule.Jump{Seq: 5})
+	f.adjust(t, broken.Read.ID, schedule.Jump{Seq: 20})
+	// This one makes rrule-go panic, and nothing would recover from it in the sync.
+	f.breakRule(t, broken.Read.ID, "FREQ=MONTHLY;BYDAY=+53MO")
+
+	got, ok, err := f.service.Furthest(t.Context(), f.source.ID)
+	if err != nil || !ok || got != 5 {
+		t.Errorf("Furthest = %d, %v, %v, want the read that works", got, ok, err)
+	}
+	views, err := f.service.List(t.Context(), f.actor, false, 0, 10)
+	if err != nil || len(views) != 2 {
+		t.Fatalf("List: %d, %v", len(views), err)
+	}
+	for _, v := range views {
+		if v.Read.ID != broken.Read.ID {
+			if v.Broken != nil || v.Position != 5 {
+				t.Errorf("the read that works: %+v", v)
+			}
+			continue
+		}
+		if !errors.Is(v.Broken, schedule.ErrInvalidPacing) || v.State != reads.StatePaused || v.Position != 20 ||
+			v.NextRelease != nil || v.IndexEnd == nil || *v.IndexEnd != 49 || v.Pacing == nil {
+			t.Errorf("the broken read: %+v", v)
+		}
+	}
+	if n := brokenCount(t, reg); n != 2 {
+		t.Errorf("andante_reads_broken_total = %v, want 2", n)
+	}
+
+	f.breakRule(t, fine.Read.ID, "FREQ=HOURLY;INTERVAL=-1")
+	if _, ok, err := f.service.Furthest(t.Context(), f.source.ID); ok || err != nil {
+		t.Errorf("Furthest with only broken reads = %v, %v", ok, err)
+	}
+	if err := f.service.Delete(t.Context(), f.actor, broken.Read.ID); err != nil {
+		t.Error(err)
 	}
 }
 

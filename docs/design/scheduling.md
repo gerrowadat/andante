@@ -220,6 +220,19 @@ func NextRelease(segs []Segment, t time.Time, idx Index) (time.Time, bool, error
   `from_seq` never passes what is indexed.
 - **Rules more frequent than hourly are refused.** They are not a human pace, and
   they cannot be counted cheaply.
+- **Rules are held to what `rrule-go` can handle.** Its iterator can't be interrupted, and
+  `maxWalk` only counts occurrences it has found. It steps through a daily `INTERVAL` a
+  month at a time, allocates every combination of `BYHOUR`, `BYMINUTE` and `BYSECOND`,
+  looks without limit for an hour that `INTERVAL` steps over, and panics on some rules it
+  has accepted. So the length, `INTERVAL` and times of day have limits, which apply to
+  stored rules too, an hourly rule that can't occur is caught before it's run, and a panic
+  comes back as an error.
+- **A rule is run as far as its first occurrence before it's accepted.** One that never
+  occurs is refused, because each look at it searches to the year 9999.
+- **A stored read whose schedule can't be worked out is shown as paused,** with its rule as
+  it is, and left out of demand. An error would take its owner's list of reads down with
+  it, and hold up indexing for everyone else on the source. The API has no state of its
+  own for this, because a new enum value could break a client.
 - **A repeated local time takes Go's choice, the second one.** Dublin's 01:30 on the
   day the clocks go back occurs once, an hour later than the first would be. Tests
   pin this down.

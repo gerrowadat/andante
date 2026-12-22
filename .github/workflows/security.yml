@@ -48,7 +48,12 @@ jobs:
           go-version-file: go.mod
 
       - name: Run govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -format sarif ./... > govulncheck.sarif
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 -format sarif ./... > govulncheck.raw.sarif
+
+      # govulncheck can list one call stack twice, and the upload refuses a file
+      # that does.
+      - name: Remove duplicate call stacks
+        run: jq '(.runs[].results[]? | select(.stacks) | .stacks) |= unique' govulncheck.raw.sarif > govulncheck.sarif
 
       # A fork's token cannot write security events, so its runs stop at the
       # scan. The same condition guards every upload in this file.
@@ -60,8 +65,10 @@ jobs:
           category: govulncheck
 
       # SARIF output always exits 0, so this run is the one that can fail. Text
-      # mode exits non-zero only for vulnerabilities andante actually calls.
+      # mode exits non-zero only for vulnerabilities andante actually calls. It runs
+      # even if the upload failed, because that failure hid six of them once.
       - name: Fail on reachable vulnerabilities
+        if: ${{ !cancelled() }}
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   trivy-fs:

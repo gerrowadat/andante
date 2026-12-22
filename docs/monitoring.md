@@ -36,6 +36,7 @@ you create. Tokens and read IDs are never labels.
 | `andante_discovery_stages_total` | `step` | Steps taken while working out how to read a site: `fetch`, `feed`, `feeds`, `paged` or `probe` |
 | `andante_feed_requests_total` | `format`, `role`, `status` | Feed requests |
 | `andante_feed_render_duration_seconds` | | Time to render a feed |
+| `andante_reads_broken_total` | | Times a stored read's schedule couldn't be worked out. It shows as stuck, or `paused` in the API, and can only be deleted. The log has its ID |
 | `andante_logins_total` | `result` | Login attempts: `ok`, `failed` or `throttled` |
 | `andante_untrusted_forwarded_requests_total` | | Requests with `X-Forwarded-For` or `Forwarded` from a peer not in `--trusted-proxies` |
 | `andante_two_factor_codes_total` | `result` | Two-factor codes: `ok`, `recovery`, `wrong` or `reused` |

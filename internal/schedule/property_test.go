@@ -228,7 +228,10 @@ func bruteCount(t *rapid.T, p RRulePacing, start, to time.Time) int {
 	}
 	count := 0
 	for {
-		at, ok := next()
+		at, ok, err := next()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !ok || at.After(to) {
 			return count
 		}

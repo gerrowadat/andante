@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/gerrowadat/andante/internal/schedule"
 	"github.com/gerrowadat/andante/internal/store"
 	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // Errors a caller can act on.
@@ -45,11 +48,14 @@ type Options struct {
 	DefaultTimezone string
 	MinDatedShare   float64 // Below this, replay needs a default_gap.
 	Now             func() time.Time
+	Logger          *slog.Logger          // Nil logs nothing.
+	Registry        prometheus.Registerer // Nil registers nothing.
 }
 
 // Service manages reads.
 type Service struct {
-	opts Options
+	opts   Options
+	broken prometheus.Counter
 }
 
 // New returns a Service.
@@ -57,7 +63,13 @@ func New(opts Options) *Service {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Service{opts: opts}
+	if opts.Logger == nil {
+		opts.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Service{opts: opts, broken: promauto.With(opts.Registry).NewCounter(prometheus.CounterOpts{
+		Name: "andante_reads_broken_total",
+		Help: "Times a stored read's schedule couldn't be worked out. It's shown as paused.",
+	})}
 }
 
 // View is a read with its position worked out.
@@ -70,6 +82,9 @@ type View struct {
 	State       string
 	// Pacing is what the read is doing now. A paused read is schedule.Paused.
 	Pacing schedule.Pacing
+	// Broken is why the read's schedule can't be worked out, if it can't. Such a read
+	// releases nothing, so its State is StatePaused, and Pacing is the one that fails.
+	Broken error
 }
 
 // CreateParams describe a new read.
@@ -197,7 +212,14 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (View, error)
 	if config == nil {
 		config = json.RawMessage("{}")
 	}
-	segment, err := s.toRow(schedule.New(params.Pacing, start, params.Initial, s.opts.Now().UTC()))
+	now := s.opts.Now().UTC()
+	first := schedule.New(params.Pacing, start, params.Initial, now)
+	// Worked out before it's stored, so that a read that's refused isn't left behind.
+	idx := view(db.Read{CatchUp: catchUp, Buffer: int32(params.Buffer)}, rows) //nolint:gosec // The API bounds it to an int32.
+	if _, err := position(db.Read{}, []schedule.Segment{first}, idx, now); err != nil {
+		return View{}, err
+	}
+	segment, err := s.toRow(first)
 	if err != nil {
 		return View{}, err
 	}
@@ -284,8 +306,12 @@ func (s *Service) Adjust(ctx context.Context, actor store.Actor, id int64, adjus
 				return db.InsertSegmentParams{}, err
 			}
 		}
-		segment, err := schedule.Apply(segments, adjustment, s.opts.Now().UTC(), view(read, times))
+		now, idx := s.opts.Now().UTC(), view(read, times)
+		segment, err := schedule.Apply(segments, adjustment, now, idx)
 		if err != nil {
+			return db.InsertSegmentParams{}, err
+		}
+		if _, err := position(read, append(segments, segment), idx, now); err != nil {
 			return db.InsertSegmentParams{}, err
 		}
 		return s.toRow(segment)
@@ -343,6 +369,9 @@ func (s *Service) Released(ctx context.Context, read db.Read, window int) (View,
 	return v, released, nil
 }
 
+// view works out where a read has got to. One whose schedule can't be worked out
+// comes back with Broken set: its owner has to be able to see it to delete it, and it
+// mustn't take their other reads, or other people's, down with it.
 func (s *Service) view(ctx context.Context, read db.Read) (View, error) {
 	rows, err := s.opts.Store.Segments(ctx, read.ID)
 	if err != nil {
@@ -356,7 +385,28 @@ func (s *Service) view(ctx context.Context, read db.Read) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return position(read, segments, view(read, times), s.opts.Now().UTC())
+	idx := view(read, times)
+	v, err := position(read, segments, idx, s.opts.Now().UTC())
+	if err != nil {
+		s.broken.Inc()
+		s.opts.Logger.Warn("could not work out a read's schedule", "read_id", read.ID, "error", err)
+		return stalled(read, segments, idx, err), nil
+	}
+	return v, nil
+}
+
+// stalled is the view of a read whose schedule can't be worked out: where its last
+// segment began, going nowhere.
+func stalled(read db.Read, segments []schedule.Segment, idx schedule.Index, why error) View {
+	v := View{Read: read, State: StatePaused, Broken: why}
+	if len(segments) > 0 {
+		last := segments[len(segments)-1]
+		v.Pacing, v.Due, v.Position = last.Pacing, last.FromSeq, min(last.FromSeq, idx.End())
+	}
+	if end := idx.End(); end >= idx.Start() {
+		v.IndexEnd = &end
+	}
+	return v
 }
 
 func position(read db.Read, segments []schedule.Segment, idx schedule.Index, now time.Time) (View, error) {
@@ -391,7 +441,8 @@ func position(read db.Read, segments []schedule.Segment, idx schedule.Index, now
 }
 
 // Furthest returns the furthest due position of a source's reads, which the
-// crawl loop keeps the index ahead of.
+// crawl loop keeps the index ahead of. One whose schedule can't be worked out doesn't
+// count, so that it can't hold the others up.
 func (s *Service) Furthest(ctx context.Context, sourceID int64) (int32, bool, error) {
 	all, err := s.opts.Store.ListReadsOfSource(ctx, sourceID)
 	if err != nil {
@@ -405,6 +456,9 @@ func (s *Service) Furthest(ctx context.Context, sourceID int64) (int32, bool, er
 		v, err := s.view(ctx, read)
 		if err != nil {
 			return 0, false, err
+		}
+		if v.Broken != nil {
+			continue
 		}
 		if !found || v.Due > furthest {
 			furthest, found = v.Due, true

@@ -1166,7 +1166,7 @@ type RRulePacing struct {
 	Mode       RRulePacingMode `json:"mode"`
 	PerRelease *int32          `json:"per_release,omitempty"`
 
-	// Rrule An RFC 5545 recurrence rule.
+	// Rrule An RFC 5545 recurrence rule, at most hourly. At most 500 characters, with an INTERVAL of at most 1000 and at most 1440 times of day.
 	Rrule string `json:"rrule"`
 
 	// Timezone An IANA time zone.
@@ -1193,13 +1193,15 @@ type Read struct {
 	NextReleaseAt nullable.Nullable[time.Time] `json:"next_release_at,omitempty"`
 
 	// Position The last seq released.
-	Position int32     `json:"position"`
-	SourceID int64     `json:"source_id"`
-	State    ReadState `json:"state"`
-	UserID   int64     `json:"user_id"`
+	Position int32 `json:"position"`
+	SourceID int64 `json:"source_id"`
+
+	// State A read whose rule can't be worked out is paused, and can only be deleted.
+	State  ReadState `json:"state"`
+	UserID int64     `json:"user_id"`
 }
 
-// ReadState defines model for Read.State.
+// ReadState A read whose rule can't be worked out is paused, and can only be deleted.
 type ReadState string
 
 // ReadCreate defines model for ReadCreate.

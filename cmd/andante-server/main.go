@@ -246,6 +246,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		DefaultTimezone: cfg.DefaultTimezone,
 		MinDatedShare:   cfg.ReplayMinDatedShare,
 		Now:             now,
+		Logger:          logger,
+		Registry:        reg,
 	})
 	catalogue, err := replica.NewClient(cfg.CatalogueURL, cfg.CatalogueToken, nil)
 	if err != nil {

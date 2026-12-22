@@ -88,7 +88,7 @@ job "andante" {
       driver = "docker"
 
       config {
-        image      = "ghcr.io/gerrowadat/andante:0.1.1"
+        image      = "ghcr.io/gerrowadat/andante:0.2.2"
         entrypoint = ["/usr/local/bin/andante-catalogue"]
         ports      = ["catalogue"]
       }
@@ -119,7 +119,7 @@ job "andante" {
       driver = "docker"
 
       config {
-        image = "ghcr.io/gerrowadat/andante:0.1.1"
+        image = "ghcr.io/gerrowadat/andante:0.2.2"
         ports = ["public", "ops"]
       }
 

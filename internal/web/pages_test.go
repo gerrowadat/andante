@@ -483,6 +483,37 @@ func TestAdminsManageSources(t *testing.T) {
 	}
 }
 
+// An older version could store a rule that doesn't work. Its owner still has to be able
+// to see their reads, and get rid of it.
+func TestABrokenReadCanBeSeenAndDeleted(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person(t, "alice", false)
+	source := f.source(t, "Comic")
+	f.track(t, alice, source)
+	broken := f.track(t, alice, source)
+	if _, err := f.stack.Store.Pool().Exec(t.Context(), "UPDATE read_segments SET rrule = 'FREQ=HOURLY;INTERVAL=-1' WHERE read_id = $1", broken); err != nil {
+		t.Fatal(err)
+	}
+	r := "/reads/" + strconv.FormatInt(broken, 10)
+
+	if got := f.get(t, alice, "/"); got.status != http.StatusOK || strings.Count(got.body, "<small>stuck</small>") != 1 {
+		t.Errorf("home: %d %s", got.status, got.body)
+	}
+	got := f.get(t, alice, r)
+	if got.status != http.StatusOK || !strings.Contains(got.body, "be worked out, so it won") {
+		t.Errorf("the read's page: %d %s", got.status, got.body)
+	}
+	if parse(t, got.body).Find("#summary form").Length() != 0 {
+		t.Error("the read's page offers controls that can't work")
+	}
+	if got := f.post(t, alice, r+"/delete", url.Values{}); got.status != http.StatusSeeOther {
+		t.Fatalf("delete: %d %s", got.status, got.body)
+	}
+	if got := f.get(t, alice, r); got.status != http.StatusNotFound {
+		t.Errorf("after deleting it: %d", got.status)
+	}
+}
+
 func TestAnAdminDeletesASourceWithItsReads(t *testing.T) {
 	f := newFixture(t)
 	dave, alice := f.person(t, "dave", true), f.person(t, "alice", false)
