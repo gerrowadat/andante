@@ -26,6 +26,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1000 and at most 1440 times of day, and one that never occurs is refused.
 - Build with Go 1.27.5, for six vulnerabilities andante can reach in the standard library:
   GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+- Update `golang.org/x/net` to 0.64.0, for CVE-2026-97044 in the image. andante doesn't call the
+  vulnerable code.
 - Changing your password and turning two-factor off are throttled like logging in, so a stolen
   session can't be used to guess the current password or the code.
 - The code step of a login is held to the limit on guessing at one account from many addresses, as
