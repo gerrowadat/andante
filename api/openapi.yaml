@@ -2304,7 +2304,9 @@ components:
           enum: [rrule]
         rrule:
           type: string
-          description: An RFC 5545 recurrence rule.
+          description: >-
+            An RFC 5545 recurrence rule, at most hourly. At most 500 characters, with an
+            INTERVAL of at most 1000 and at most 1440 times of day.
         timezone:
           type: string
           description: An IANA time zone.
@@ -2386,6 +2388,7 @@ components:
           description: The highest seq indexed.
         state:
           type: string
+          description: A read whose rule can't be worked out is paused, and can only be deleted.
           enum: [active, paused, caught-up]
     CatchUp:
       type: string

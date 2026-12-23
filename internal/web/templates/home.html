@@ -5,7 +5,7 @@
 <tbody>{{range .}}<tr>
   <td><a href="{{root}}/reads/{{.ID}}">{{.Name}}</a><br><small>{{.Source}}</small></td>
   <td>{{.Pace}}</td>
-  <td>{{.Released}} of {{.Indexed}}{{if ne .State "active"}}<br><small>{{.State}}</small>{{end}}</td>
+  <td>{{.Released}} of {{.Indexed}}{{if .Broken}}<br><small>stuck</small>{{else if ne .State "active"}}<br><small>{{.State}}</small>{{end}}</td>
   <td>{{with .Next}}<time datetime="{{.Machine}}">{{.Human}}</time>{{else}}<span class="muted">-</span>{{end}}</td>
 </tr>{{end}}</tbody>
 </table></div>

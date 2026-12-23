@@ -658,6 +658,8 @@ func TestReadRefusals(t *testing.T) {
 		{"unknown source", "/api/v1/reads", `{"source_id":9999,"name":"r","pacing":{"mode":"rrule","rrule":"FREQ=DAILY","timezone":"UTC"}}`, 422, "#invalid-read"},
 		{"bad rule", "/api/v1/reads", body(`{"mode":"rrule","rrule":"nope","timezone":"UTC"}`), 422, "#invalid-read"},
 		{"bad time zone", "/api/v1/reads", body(`{"mode":"rrule","rrule":"FREQ=DAILY","timezone":"Mars/Olympus"}`), 422, "#invalid-read"},
+		{"an endless rule", "/api/v1/reads", body(`{"mode":"rrule","rrule":"FREQ=DAILY;INTERVAL=1099511627776","timezone":"UTC"}`), 422, "#invalid-read"},
+		{"a negative interval", "/api/v1/reads", body(`{"mode":"rrule","rrule":"FREQ=HOURLY;INTERVAL=-1","timezone":"UTC"}`), 422, "#invalid-read"},
 		{"too frequent", "/api/v1/reads", body(`{"mode":"rrule","rrule":"FREQ=MINUTELY","timezone":"UTC"}`), 422, "#invalid-read"},
 		{"paused from the start", "/api/v1/reads", body(`{"mode":"paused"}`), 422, "#invalid-read"},
 		{"a gap in months", "/api/v1/reads", body(`{"mode":"replay","speed":1,"default_gap":"P1M"}`), 422, "#invalid-read"},
@@ -677,6 +679,14 @@ func TestReadRefusals(t *testing.T) {
 				t.Errorf("type is not %s: %s", tt.suffix, data)
 			}
 		})
+	}
+
+	listed, err := f.client.ListReadsWithResponse(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed.JSON200 == nil || len(listed.JSON200.Items) != 0 {
+		t.Errorf("a refused read was stored: %s", listed.Body)
 	}
 
 	missing, err := f.client.ListSegmentsWithResponse(t.Context(), 9999, nil)

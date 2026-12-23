@@ -6,6 +6,7 @@ package schedule
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,19 @@ const (
 	// maxWalk bounds walking a rule that cannot be counted in whole periods. Ten
 	// years of an hourly rule is under 90,000.
 	maxWalk = 1 << 20
+
+	// maxWalk counts occurrences, and rrule-go can take forever to find one. These
+	// keep a rule to what it handles, so they apply to stored rules too.
+	maxRuleLength  = 500
+	maxInterval    = 1000 // The longest is WEEKLY, whose period is then 19 years.
+	maxTimesPerDay = 24 * 60
+
+	maxWeeksPerMonth = 5
+
+	// Days from Easter that rrule-go has room for in every year. Easter is between 22
+	// March and 25 April, and outside these it panics in some years only.
+	minEaster = -80
+	maxEaster = 257
 
 	daysPerWeek = 7
 	day         = 24 * time.Hour
@@ -45,6 +59,9 @@ func parse(p RRulePacing, start time.Time) (rrule.ROption, *time.Location, error
 	if err != nil {
 		return rrule.ROption{}, nil, fmt.Errorf("%w: %w", ErrInvalidPacing, err)
 	}
+	if len(p.RRule) > maxRuleLength {
+		return rrule.ROption{}, nil, fmt.Errorf("%w: a rule can be at most %d characters", ErrInvalidPacing, maxRuleLength)
+	}
 	if strings.Contains(strings.ToUpper(p.RRule), "DTSTART") {
 		return rrule.ROption{}, nil, fmt.Errorf("%w: an RRULE here has no DTSTART; a read starts when it starts", ErrInvalidPacing)
 	}
@@ -54,6 +71,9 @@ func parse(p RRulePacing, start time.Time) (rrule.ROption, *time.Location, error
 	}
 	if option == nil {
 		return rrule.ROption{}, nil, fmt.Errorf("%w: empty RRULE", ErrInvalidPacing)
+	}
+	if err := checkSize(*option); err != nil {
+		return rrule.ROption{}, nil, err
 	}
 	local := start.In(loc)
 	if option.Freq == rrule.DAILY || option.Freq == rrule.WEEKLY {
@@ -74,6 +94,46 @@ func parse(p RRulePacing, start time.Time) (rrule.ROption, *time.Location, error
 		option.Until = floating(option.Until, loc)
 	}
 	return *option, loc, nil
+}
+
+// checkSize refuses a rule that would take rrule-go too long or too much memory.
+// It steps through a DAILY or WEEKLY interval a month at a time, and makes a list
+// of every combination of BYHOUR, BYMINUTE and BYSECOND, repeats included.
+func checkSize(o rrule.ROption) error {
+	if o.Interval < 0 || o.Interval > maxInterval {
+		return fmt.Errorf("%w: INTERVAL must be between 1 and %d", ErrInvalidPacing, maxInterval)
+	}
+	if max(len(o.Byhour), 1)*max(len(o.Byminute), 1)*max(len(o.Bysecond), 1) > maxTimesPerDay {
+		return fmt.Errorf("%w: a rule can have at most %d times of day", ErrInvalidPacing, maxTimesPerDay)
+	}
+	return nil
+}
+
+// neverOccurs reports whether an hourly rule starting at from has no occurrences
+// for a reason rrule-go doesn't notice. It looks for the next hour in BYHOUR with no
+// limit, and INTERVAL can step over every one of them. A BYSETPOS past the times in
+// an hour has it try every hour until the year 9999.
+func neverOccurs(o rrule.ROption, from time.Time) bool {
+	if o.Freq != rrule.HOURLY {
+		return false
+	}
+	if len(o.Bysetpos) > 0 {
+		times := max(len(o.Byminute), 1) * max(len(o.Bysecond), 1)
+		if !slices.ContainsFunc(o.Bysetpos, func(pos int) bool { return pos >= -times && pos <= times }) {
+			return true
+		}
+	}
+	if len(o.Byhour) == 0 {
+		return false
+	}
+	hour := from.Hour()
+	for range 24 {
+		if slices.Contains(o.Byhour, hour) {
+			return false
+		}
+		hour = (hour + max(o.Interval, 1)) % 24
+	}
+	return true
 }
 
 // floating returns t's wall clock in loc, as the same wall clock in UTC.
@@ -144,21 +204,34 @@ func compile(p RRulePacing, start time.Time) (*rule, error) {
 	return r, nil
 }
 
-// iterate returns the occurrences after from, for a rule anchored at from.
-func (r *rule) iterate(from time.Time) (rrule.Next, error) {
+// iterate returns the occurrences after from, for a rule anchored at from. rrule-go
+// panics on some rules it accepts, such as BYDAY=+53MO in a month, and that comes
+// back as an error, because not everything that works out a schedule is a request.
+func (r *rule) iterate(from time.Time) (func() (time.Time, bool, error), error) {
 	option := r.option
 	option.Dtstart = floating(from, r.loc)
 	parsed, err := rrule.NewRRule(option)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidPacing, err)
 	}
-	next := parsed.Iterator()
-	return func() (time.Time, bool) {
-		at, ok := next()
-		if !ok {
-			return time.Time{}, false
+	if neverOccurs(option, option.Dtstart) {
+		return func() (time.Time, bool, error) { return time.Time{}, false, nil }, nil
+	}
+	var next rrule.Next
+	return func() (at time.Time, ok bool, err error) {
+		defer func() {
+			if v := recover(); v != nil {
+				at, ok, err = time.Time{}, false, fmt.Errorf("%w: the rule can't be worked out: %v", ErrInvalidPacing, v)
+			}
+		}()
+		if next == nil {
+			next = parsed.Iterator() // This can panic too.
 		}
-		return local(at, r.loc), true
+		at, ok = next()
+		if !ok {
+			return time.Time{}, false, nil
+		}
+		return local(at, r.loc), true, nil
 	}, nil
 }
 
@@ -170,7 +243,10 @@ func (r *rule) walk(from, to time.Time) (int, error) {
 	}
 	count := 0
 	for walked := 0; walked < maxWalk; walked++ {
-		occurrence, ok := next()
+		occurrence, ok, err := next()
+		if err != nil {
+			return 0, err
+		}
 		if !ok || occurrence.After(to) {
 			return count, nil
 		}
@@ -230,7 +306,10 @@ func (r *rule) nth(n int) (time.Time, bool, error) {
 	}
 	seen := skipped
 	for walked := 0; walked < maxWalk; walked++ {
-		occurrence, ok := next()
+		occurrence, ok, err := next()
+		if err != nil {
+			return time.Time{}, false, err
+		}
 		if !ok {
 			return time.Time{}, false, nil
 		}
@@ -245,6 +324,48 @@ func (r *rule) nth(n int) (time.Time, bool, error) {
 	return time.Time{}, false, ErrTooManyOccurrences
 }
 
+// validateRule checks a rule by running it as far as its first occurrence: some
+// rules parse and then cannot be built, and one of those would break its read on
+// every later request.
+func validateRule(p RRulePacing) error {
+	start := time.Unix(0, 0)
+	option, loc, err := parse(p, start)
+	if err != nil {
+		return err
+	}
+	if option.Freq == rrule.MINUTELY || option.Freq == rrule.SECONDLY {
+		return fmt.Errorf("%w: a rule can be at most hourly", ErrInvalidPacing)
+	}
+	if option.Freq == rrule.MONTHLY || len(option.Bymonth) > 0 {
+		for _, weekday := range option.Byweekday {
+			if weekday.N() > maxWeeksPerMonth || weekday.N() < -maxWeeksPerMonth {
+				return fmt.Errorf("%w: a month has at most %d of a weekday", ErrInvalidPacing, maxWeeksPerMonth)
+			}
+		}
+	}
+	for _, days := range option.Byeaster {
+		if days < minEaster || days > maxEaster {
+			return fmt.Errorf("%w: BYEASTER must be between %d and %d", ErrInvalidPacing, minEaster, maxEaster)
+		}
+	}
+	if _, err := compile(p, start); err != nil {
+		return err
+	}
+	// Which days INTERVAL lands on depends on when the read starts, so what's checked
+	// is that there'd be an occurrence without it.
+	option.Interval = 1
+	next, err := (&rule{option: option, loc: loc}).iterate(start)
+	if err != nil {
+		return err
+	}
+	if _, ok, err := next(); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: the rule never occurs", ErrInvalidPacing)
+	}
+	return nil
+}
+
 // ValidatePacing checks pacing that came from outside.
 func ValidatePacing(p Pacing) error {
 	switch p := p.(type) {
@@ -252,16 +373,7 @@ func ValidatePacing(p Pacing) error {
 		if p.PerRelease < 1 {
 			return fmt.Errorf("%w: per_release must be at least 1", ErrInvalidPacing)
 		}
-		// Compiled, not just parsed: some rules parse and then cannot be built,
-		// and one of those would break its read on every later request.
-		compiled, err := compile(p, time.Unix(0, 0))
-		if err != nil {
-			return err
-		}
-		if compiled.option.Freq == rrule.MINUTELY || compiled.option.Freq == rrule.SECONDLY {
-			return fmt.Errorf("%w: a rule can be at most hourly", ErrInvalidPacing)
-		}
-		return nil
+		return validateRule(p)
 	case ReplayPacing:
 		if p.Speed <= 0 {
 			return fmt.Errorf("%w: speed must be above zero", ErrInvalidPacing)

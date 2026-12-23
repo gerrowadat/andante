@@ -12,8 +12,22 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the archives already did, so `gh attestation verify` works on each of them. See
   [verifying an artifact](docs/releasing.md#verifying-an-artifact).
 
+### Fixed
+
+- A read whose pace was refused with a 422 could be stored anyway. It then broke its owner's reads
+  page, held back indexing for everyone reading the same source, and couldn't be deleted. Nothing
+  is stored now, and one that's already there shows as stuck and can be deleted.
+  `andante_reads_broken_total` counts them.
+
 ### Security
 
+- A pace rule could tie up a CPU for good, use up the server's memory or crash it, and anyone who
+  could log in could send one. A rule is now at most 500 characters, with an `INTERVAL` of at most
+  1000 and at most 1440 times of day, and one that never occurs is refused.
+- Build with Go 1.27.5, for six vulnerabilities andante can reach in the standard library:
+  GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+- Update `golang.org/x/net` to 0.64.0, for CVE-2026-97044 in the image. andante doesn't call the
+  vulnerable code.
 - Changing your password and turning two-factor off are throttled like logging in, so a stolen
   session can't be used to guess the current password or the code.
 - The code step of a login is held to the limit on guessing at one account from many addresses, as

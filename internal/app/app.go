@@ -144,14 +144,14 @@ func (a *App) CreateRead(ctx context.Context, params reads.CreateParams) (reads.
 
 // DeleteRead deletes a read and reports the change in demand.
 func (a *App) DeleteRead(ctx context.Context, actor store.Actor, id int64) error {
-	found, err := a.Reads.Get(ctx, actor, id)
+	found, err := a.Store.GetRead(ctx, actor, id)
 	if err != nil {
 		return err
 	}
 	if err := a.Reads.Delete(ctx, actor, id); err != nil {
 		return err
 	}
-	a.demandChanged(ctx, found.Read.SourceID)
+	a.demandChanged(ctx, found.SourceID)
 	return nil
 }
 

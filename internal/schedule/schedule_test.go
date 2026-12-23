@@ -5,6 +5,7 @@ package schedule
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -355,6 +356,13 @@ func TestValidatePacing(t *testing.T) {
 		daily("Europe/Dublin"),
 		RRulePacing{RRule: "FREQ=HOURLY", TimeZone: "UTC", PerRelease: 2},
 		ReplayPacing{Speed: 0.5, MinGap: day, MaxGap: 2 * day},
+		RRulePacing{RRule: "FREQ=WEEKLY;INTERVAL=1000", TimeZone: "Europe/Dublin", PerRelease: 1},
+		// Whether this occurs depends on the month the read starts in.
+		RRulePacing{RRule: "FREQ=MONTHLY;INTERVAL=12;BYMONTH=6", TimeZone: "UTC", PerRelease: 1},
+		RRulePacing{RRule: "FREQ=HOURLY;INTERVAL=2;BYHOUR=1,3", TimeZone: "UTC", PerRelease: 1},
+		RRulePacing{RRule: "FREQ=HOURLY;BYMINUTE=0,30;BYSETPOS=2", TimeZone: "UTC", PerRelease: 1},
+		RRulePacing{RRule: "FREQ=YEARLY;BYEASTER=0", TimeZone: "UTC", PerRelease: 1},
+		RRulePacing{RRule: "FREQ=MONTHLY;BYDAY=-1FR", TimeZone: "UTC", PerRelease: 1},
 	}
 	for _, p := range valid {
 		if err := ValidatePacing(p); err != nil {
@@ -370,6 +378,18 @@ func TestValidatePacing(t *testing.T) {
 		"zero per":             RRulePacing{RRule: dailyAt7, TimeZone: "UTC"},
 		"minutely":             RRulePacing{RRule: "FREQ=MINUTELY", TimeZone: "UTC", PerRelease: 1},
 		"secondly":             RRulePacing{RRule: "FREQ=SECONDLY", TimeZone: "UTC", PerRelease: 1},
+		"hourly, negative":     RRulePacing{RRule: "FREQ=HOURLY;INTERVAL=-1", TimeZone: "UTC", PerRelease: 1},
+		"hourly, cannot build": RRulePacing{RRule: "FREQ=HOURLY;BYHOUR=99", TimeZone: "UTC", PerRelease: 1},
+		"32nd of the month":    RRulePacing{RRule: "FREQ=MONTHLY;BYMONTHDAY=32", TimeZone: "UTC", PerRelease: 1},
+		"30th of February":     RRulePacing{RRule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", TimeZone: "UTC", PerRelease: 1},
+		"53rd Monday":          RRulePacing{RRule: "FREQ=MONTHLY;BYDAY=+53MO", TimeZone: "UTC", PerRelease: 1},
+		"long after Easter":    RRulePacing{RRule: "FREQ=YEARLY;BYEASTER=9999", TimeZone: "UTC", PerRelease: 1},
+		"over in some years":   RRulePacing{RRule: "FREQ=YEARLY;BYEASTER=258", TimeZone: "UTC", PerRelease: 1},
+		"huge interval":        RRulePacing{RRule: "FREQ=DAILY;INTERVAL=1099511627776", TimeZone: "UTC", PerRelease: 1},
+		"interval over":        RRulePacing{RRule: "FREQ=WEEKLY;INTERVAL=1001", TimeZone: "UTC", PerRelease: 1},
+		"too long":             RRulePacing{RRule: "FREQ=DAILY;BYHOUR=" + strings.Repeat("7,", 250) + "7", TimeZone: "UTC", PerRelease: 1},
+		"too many times":       RRulePacing{RRule: "FREQ=DAILY;BYHOUR=1,2,3,4,5,6,7,8,9;BYMINUTE=" + strings.Repeat("0,", 12) + "0;BYSECOND=" + strings.Repeat("0,", 12) + "0", TimeZone: "UTC", PerRelease: 1},
+		"no such position":     RRulePacing{RRule: "FREQ=HOURLY;BYSETPOS=300", TimeZone: "UTC", PerRelease: 1},
 		"zero speed":           ReplayPacing{},
 		"negative gap":         ReplayPacing{Speed: 1, MinGap: -1},
 		"min over max":         ReplayPacing{Speed: 1, MinGap: 2, MaxGap: 1},

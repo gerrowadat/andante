@@ -58,6 +58,7 @@ type readRow struct {
 	Pace, State       string
 	Released, Indexed int
 	Next              *when
+	Broken            bool // Its schedule can't be worked out, so all it can be is deleted.
 }
 
 func rowOf(v reads.View, sourceTitle string) readRow {
@@ -65,6 +66,7 @@ func rowOf(v reads.View, sourceTitle string) readRow {
 	row := readRow{
 		ID: v.Read.ID, Name: v.Read.Name, Source: sourceTitle, Pace: schedule.Describe(v.Pacing), State: v.State,
 		Released: max(v.Position-start+1, 0), Next: whenOf(v.NextRelease),
+		Broken: v.Broken != nil,
 	}
 	if v.IndexEnd != nil {
 		row.Indexed = max(*v.IndexEnd-start+1, 0)
