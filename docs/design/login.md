@@ -19,6 +19,11 @@ A link is also how a password gets reset, with `reset`. Using one ends all of th
 `andante-server user reset` is for an account that's lost or compromised: it revokes API tokens, ends
 sessions and clears the password.
 
+A reset link stands in for the password and nothing else. Someone with two-factor on goes from the new
+password to the code, with no session until it's right, so a link that's leaked doesn't get anyone in.
+It can't link a provider to their account either, because that login never asks for a code. If they've
+lost their phone and their codes, an admin turns two-factor off first.
+
 ## Passwords
 
 Argon2id, 64 MiB and 3 passes, in the PHC string format, so that the cost can go up later without
@@ -166,7 +171,7 @@ email, with a number on the end if that's taken. It never joins an existing acco
 
 Linking an existing user goes through an invite: the invite page offers single sign-on, and using it
 links the identity instead of setting a password. A reset invite does the same for someone who
-already has an account.
+already has an account, unless they have two-factor on.
 
 The provider is found the first time someone logs in with it, so the server starts even when the
 provider is down. Two-factor for these logins is the provider's job, and requiring it here doesn't
@@ -178,7 +183,7 @@ work than finding out how much of PKCE it checks.
 
 ## The Audit Log
 
-Logins, failed logins, logouts, invites, user changes, and API and feed tokens all go in an append-only
+Logins, failed logins, logouts, sessions ended, invites, user changes, and API and feed tokens all go in an append-only
 table, which admins read with `GET /audit`. It holds a name and not a key, so that a line outlives the
 user. A name that doesn't exist is written as `unknown`, because people type their password into the
 username box.
@@ -200,7 +205,7 @@ username box.
 - **Requiring two-factor is one setting for the site,** in a `settings` table, changed with
   `PATCH /settings`. Requiring it per user would mean an admin keeping a list up to date.
 - **An admin can turn off someone's two-factor,** for a lost phone and lost codes. An admin can already
-  make a reset link, so this gives them nothing new.
+  make a reset link, and the two together get them into the account. The audit log has both.
 - **There's no page for linking a provider to an account you're logged in to.** A reset invite does
   it, and saves a second way in to test.
 - **Groups come from the ID token only,** not from the userinfo endpoint.

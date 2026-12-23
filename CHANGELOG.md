@@ -43,6 +43,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to another address in its own network.
 - Feeds drop links, images and enclosures that aren't http or https, and are served with
   `X-Content-Type-Options: nosniff` and a `sandbox` Content-Security-Policy.
+- A password reset link no longer gets past two-factor: after the new password, it asks for a code.
+  Nor can it connect single sign-on to an account with two-factor on, because that login never asks
+  for one. Turn two-factor off first.
+- A page that updates itself stops when its session ends. Someone who'd been disabled or logged out
+  carried on getting updates on pages they had open. `andante_web_streams_logged_out_total` counts
+  them.
+- The audit log has feed links made and stopped, API tokens revoked and browsers logged out on the
+  website, as it already did over the API.
 
 ## [0.2.2] - 2026-11-23
 

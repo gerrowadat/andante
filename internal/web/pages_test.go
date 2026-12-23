@@ -684,6 +684,75 @@ func TestTheAccountPage(t *testing.T) {
 	}
 }
 
+// What the API audits, the website does too, under the same names.
+func TestTokensAndSessionsAreAudited(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	alice := f.person(t, "alice", false)
+	read := f.track(t, alice, f.source(t, "Comic"))
+	last := int64(0)
+	audited := func(want string) {
+		t.Helper()
+		lines, err := f.store.ListAudit(ctx, last, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range lines {
+			got, last = append(got, l.Who+" "+l.Action+" "+l.Target+" "+l.Ip), max(last, l.ID)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("audited %q, want %q", got, want)
+		}
+	}
+	post := func(path string, form url.Values, status int) {
+		t.Helper()
+		if got := f.post(t, alice, path, form); got.status != status {
+			t.Fatalf("%s: %d %s", path, got.status, got.body)
+		}
+	}
+	id := func(n int64) string { return strconv.FormatInt(n, 10) }
+	f.login(t, "alice", phrase, away)
+	if _, err := f.store.ListAudit(ctx, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := f.store.ListAudit(ctx, 0, 20)
+	if err != nil || len(lines) == 0 {
+		t.Fatalf("audit: %d, %v", len(lines), err)
+	}
+	last = lines[len(lines)-1].ID
+
+	post("/reads/"+id(read)+"/tokens", url.Values{"label": {"Alex"}}, http.StatusSeeOther)
+	audited("alice feed-token.created Alex " + home)
+	links, err := f.store.ListFeedTokens(ctx, alice.actor, read, 0, 10)
+	if err != nil || len(links) == 0 {
+		t.Fatalf("links: %d, %v", len(links), err)
+	}
+	post("/tokens/"+id(links[len(links)-1].ID)+"/revoke", nil, http.StatusSeeOther)
+	audited("alice feed-token.revoked  " + home)
+
+	for _, label := range []string{"laptop", "phone"} {
+		post("/account/tokens", url.Values{"label": {label}}, http.StatusOK)
+		audited("alice api-token.created " + label + " " + home)
+	}
+	tokens, err := f.store.ListAPITokens(ctx, alice.actor, 0, 10)
+	if err != nil || len(tokens) != 2 {
+		t.Fatalf("tokens: %d, %v", len(tokens), err)
+	}
+	post("/account/tokens/"+id(tokens[0].ID)+"/revoke", nil, http.StatusSeeOther)
+	audited("alice api-token.revoked  " + home)
+	// Refused, so there's nothing to write down.
+	post("/account/tokens/"+id(tokens[1].ID)+"/revoke", nil, http.StatusConflict)
+	audited("")
+
+	sessions, err := f.store.ListSessions(ctx, alice.actor, 0, 10, f.clock())
+	if err != nil || len(sessions) < 2 {
+		t.Fatalf("sessions: %d, %v", len(sessions), err)
+	}
+	post("/account/sessions/"+id(sessions[len(sessions)-1].ID)+"/end", nil, http.StatusSeeOther)
+	audited("alice session.revoked  " + home)
+}
+
 func stampOf(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 func TestTheReadPageShowsReleasesAsTheyHappen(t *testing.T) {

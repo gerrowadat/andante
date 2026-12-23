@@ -187,13 +187,24 @@ func (s *site) inviteWithOIDC(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if problem != "" {
-			data, err := s.inviteData(r.Context(), raw, "")
+			data, err := s.inviteData(r.Context(), raw, invite)
 			if err != nil {
 				s.fail(w, err)
 				return
 			}
 			data.Chosen, data.Error = name, problem
 			s.render(w, status, invitePage, data)
+			return
+		}
+	}
+	if invite.Reset {
+		data, err := s.inviteData(r.Context(), raw, invite)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if data.TwoFactor {
+			s.render(w, http.StatusConflict, invitePage, data)
 			return
 		}
 	}
@@ -270,6 +281,10 @@ func (s *site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, store.ErrNotFound):
 			s.inviteUses.WithLabelValues("refused").Inc()
 			refuse(http.StatusNotFound, "refused", "That invite has been used, or it's run out.")
+			return
+		case errors.Is(err, store.ErrTwoFactor):
+			// They turned it on after setting out.
+			refuse(http.StatusConflict, "refused", "That account has two-factor on, so the link can't connect single sign-on to it.")
 			return
 		case errors.Is(err, store.ErrConflict):
 			refuse(http.StatusConflict, "refused", "That login already belongs to someone here, or the name you picked has just been taken. Log in with it, or use the invite again.")

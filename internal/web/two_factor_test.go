@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gerrowadat/andante/internal/store"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -149,6 +150,41 @@ func TestTwoFactor(t *testing.T) {
 	}
 	if got := f.login(t, "dave", phrase, home); got.status != http.StatusSeeOther || got.cookie == nil {
 		t.Errorf("a password alone once it's off: %d", got.status)
+	}
+}
+
+// A reset link gets past a forgotten password, and not past two-factor.
+func TestAResetLinkStillNeedsTheCode(t *testing.T) {
+	f := newFixture(t)
+	dave := f.person(t, "dave", false)
+	secret, _ := f.enrol(t, dave)
+	f.advance(30 * time.Second)
+	_, raw, err := f.store.CreateInvite(t.Context(), store.Holder, store.InviteRequest{Name: "dave", Reset: true}, f.clock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const chosen = "a different long phrase"
+	got := f.do(t, http.MethodPost, "/invite/"+raw, url.Values{"password": {chosen}}, home, "")
+	owed := got.cookies[pendingName]
+	if got.status != http.StatusSeeOther || got.header.Get("Location") != "/login/code" || got.cookie != nil || owed == nil {
+		t.Fatalf("reset: %d %q, session %v", got.status, got.header.Get("Location"), got.cookie)
+	}
+	f.sessions(t, 0) // The old ones ended, and there's no new one yet.
+
+	code := func(given string) answer {
+		return f.do(t, http.MethodPost, "/login/code", url.Values{"code": {given}}, home, "", "Cookie", pendingName+"="+owed.Value)
+	}
+	if got := code("000000"); got.status != http.StatusUnauthorized || got.cookie != nil {
+		t.Errorf("a wrong code: %d", got.status)
+	}
+	if got := code(f.code(t, secret)); got.status != http.StatusSeeOther || got.cookie == nil {
+		t.Errorf("the right code: %d %s", got.status, got.body)
+	}
+	if got := f.login(t, "dave", phrase, home); got.status != http.StatusUnauthorized {
+		t.Errorf("the old password: %d", got.status)
+	}
+	if got := f.login(t, "dave", chosen, home); got.header.Get("Location") != "/login/code" {
+		t.Errorf("the new password: %d %q", got.status, got.header.Get("Location"))
 	}
 }
 

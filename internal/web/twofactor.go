@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gerrowadat/andante/internal/store"
+	"github.com/gerrowadat/andante/internal/store/db"
 	"github.com/gerrowadat/andante/internal/twofactor"
 )
 
@@ -56,6 +57,16 @@ func (s *site) checkCode(ctx context.Context, userID int64, given string) (bool,
 		s.codes.WithLabelValues("ok").Inc()
 	}
 	return fresh, err
+}
+
+// owesCode sends someone who's shown they have the password, or a link to set one, on to
+// give a code.
+func (s *site) owesCode(w http.ResponseWriter, r *http.Request, user db.User) {
+	if err := s.setSealed(w, pendingCookie, "pending", &pending{User: user.ID, Name: user.Name, Until: s.opts.Now().Add(pendingLife)}); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/login/code", http.StatusSeeOther)
 }
 
 func (s *site) showCode(w http.ResponseWriter, r *http.Request) {

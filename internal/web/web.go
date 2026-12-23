@@ -375,11 +375,7 @@ func (s *site) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.TotpEnabledAt != nil {
 		// The throttle keeps counting until the code is right too.
-		if err := s.setSealed(w, pendingCookie, "pending", &pending{User: user.ID, Name: user.Name, Until: now.Add(pendingLife)}); err != nil {
-			s.fail(w, err)
-			return
-		}
-		http.Redirect(w, r, "/login/code", http.StatusSeeOther)
+		s.owesCode(w, r, user)
 		return
 	}
 	s.startSession(w, r, user.ID, user.Name)
@@ -495,7 +491,7 @@ func (s *site) showInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := s.inviteData(r.Context(), raw, invite.Name)
+	data, err := s.inviteData(r.Context(), raw, invite)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -529,7 +525,7 @@ func (s *site) useInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := s.inviteData(ctx, raw, invite.Name)
+	data, err := s.inviteData(ctx, raw, invite)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -587,6 +583,11 @@ func (s *site) useInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.inviteUses.WithLabelValues("ok").Inc()
 	s.audit(ctx, user.Name, "invite.used", user.Name, client)
+	if session == "" {
+		// The link stands in for the password, and not for the code.
+		s.owesCode(w, r, user)
+		return
+	}
 	s.setSession(w, session)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -599,14 +600,25 @@ type inviteData struct {
 	// Picked means they picked Name themselves, so the form carries it along.
 	Picked         bool
 	Password, OIDC bool
+	// TwoFactor means it's a reset for someone with two-factor on, who can't use single
+	// sign-on with it.
+	TwoFactor bool
 	// Policy is what the password has to be.
 	Policy password.Policy
 }
 
-func (s *site) inviteData(ctx context.Context, token, name string) (inviteData, error) {
+func (s *site) inviteData(ctx context.Context, token string, invite store.Invite) (inviteData, error) {
 	policy, err := s.opts.Store.GetPasswordPolicy(ctx)
 	if err != nil {
 		return inviteData{}, err
 	}
-	return inviteData{Name: name, Token: token, Password: s.opts.PasswordLogin, OIDC: s.oidc != nil, Policy: policy}, nil
+	data := inviteData{Name: invite.Name, Token: token, Password: s.opts.PasswordLogin, OIDC: s.oidc != nil, Policy: policy}
+	if invite.Reset {
+		user, err := s.opts.Store.GetUserByName(ctx, invite.Name)
+		if err != nil {
+			return inviteData{}, err
+		}
+		data.TwoFactor = user.TotpEnabledAt != nil
+	}
+	return data, nil
 }

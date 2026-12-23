@@ -6,12 +6,14 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/gerrowadat/andante/internal/store"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -47,6 +49,7 @@ type streamMetrics struct {
 	open    *prometheus.GaugeVec
 	events  *prometheus.CounterVec
 	refused *prometheus.CounterVec
+	ended   *prometheus.CounterVec
 }
 
 func newStreamMetrics(reg prometheus.Registerer) streamMetrics {
@@ -60,6 +63,9 @@ func newStreamMetrics(reg prometheus.Registerer) streamMetrics {
 		}, []string{"stream"}),
 		refused: factory.NewCounterVec(prometheus.CounterOpts{
 			Name: "andante_web_streams_refused_total", Help: "Event streams refused because someone had too many open, by stream.",
+		}, []string{"stream"}),
+		ended: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: "andante_web_streams_logged_out_total", Help: "Event streams ended because the session they were opened with had, by stream.",
 		}, []string{"stream"}),
 	}
 }
@@ -95,11 +101,22 @@ type eventStream struct {
 	rc   *http.ResponseController
 	beat *time.Ticker
 	sent prometheus.Counter
+	// check is asked before anything is sent, because a session can end while its
+	// page is open. closing is the event that tells htmx not to connect again.
+	check   func() error
+	closing string
+	ended   prometheus.Counter
 }
 
+// errLoggedOut is a stream whose session has ended.
+var errLoggedOut = errors.New("the session has ended")
+
+// loggedOut takes the place of what the page was showing.
+const loggedOut = `<p class="alert">You've been logged out. Reload the page to log in again.</p>`
+
 // openStream starts an event stream, or refuses it if this person has enough open.
-// The caller closes it.
-func (s *site) openStream(w http.ResponseWriter, r *http.Request, v visitor, name string) (*eventStream, bool) {
+// closing is the event the page's hx-sse:close names. The caller closes it.
+func (s *site) openStream(w http.ResponseWriter, r *http.Request, v visitor, name, closing string) (*eventStream, bool) {
 	if !s.streamLimit.take(v.actor.UserID) {
 		s.streams.refused.WithLabelValues(name).Inc()
 		http.Error(w, "You have too many pages open that update themselves. Close some, or reload this one.", http.StatusTooManyRequests)
@@ -114,10 +131,26 @@ func (s *site) openStream(w http.ResponseWriter, r *http.Request, v visitor, nam
 	// nginx holds a response back to buffer it unless it's told not to.
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	e := &eventStream{name: name, w: w, rc: rc, beat: time.NewTicker(heartbeat), sent: s.streams.events.WithLabelValues(name)}
+	e := &eventStream{
+		name: name, w: w, rc: rc, beat: time.NewTicker(heartbeat), sent: s.streams.events.WithLabelValues(name),
+		check: func() error { return s.stillIn(r, v) }, closing: closing, ended: s.streams.ended.WithLabelValues(name),
+	}
 	s.streams.open.WithLabelValues(name).Inc()
 	_ = e.write([]byte(": " + name + "\n\n"))
 	return e, true
+}
+
+// stillIn is errLoggedOut once a visitor's session is no good for the page they have
+// open. A change of role ends the session, so whether they're an admin can't change.
+func (s *site) stillIn(r *http.Request, v visitor) error {
+	session, err := s.opts.Store.CheckSession(r.Context(), v.raw, s.opts.Now())
+	if errors.Is(err, store.ErrNotFound) || (err == nil && session.NeedsTOTP) {
+		return errLoggedOut
+	}
+	if err != nil && r.Context().Err() == nil {
+		s.opts.Logger.Warn("could not check a stream's session", "error", err)
+	}
+	return err
 }
 
 func (s *site) closeStream(e *eventStream, v visitor) {
@@ -136,8 +169,28 @@ func (e *eventStream) write(b []byte) error {
 }
 
 // send sends an event. With no name it's HTML for htmx to swap in; a named one is
-// a signal, such as the one that tells htmx to stop.
+// a signal, such as the one that tells htmx to stop. It sends nothing to someone
+// who's been logged out, except to say so.
 func (e *eventStream) send(event string, data []byte) error {
+	if err := e.allowed(); err != nil {
+		return err
+	}
+	return e.event(event, data)
+}
+
+// allowed checks the session, and if it's ended, clears the page and ends the stream.
+func (e *eventStream) allowed() error {
+	err := e.check()
+	if errors.Is(err, errLoggedOut) {
+		e.ended.Inc()
+		if e.event("", []byte(loggedOut)) == nil {
+			_ = e.event(e.closing, nil)
+		}
+	}
+	return err
+}
+
+func (e *eventStream) event(event string, data []byte) error {
 	var b bytes.Buffer
 	if event != "" {
 		b.WriteString("event: " + event + "\n")
@@ -154,7 +207,12 @@ func (e *eventStream) send(event string, data []byte) error {
 }
 
 // ping is the heartbeat: a comment, which the browser ignores.
-func (e *eventStream) ping() error { return e.write([]byte(":\n\n")) }
+func (e *eventStream) ping() error {
+	if err := e.allowed(); err != nil {
+		return err
+	}
+	return e.write([]byte(":\n\n"))
+}
 
 // watcher hears from the database when the sync changes a source, and tells the
 // streams showing it. It listens only while someone's watching, so a server nobody

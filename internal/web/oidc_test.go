@@ -165,6 +165,67 @@ func TestAnInviteLinksAProvider(t *testing.T) {
 	}
 }
 
+// Logging in with a provider never asks for a code, so a reset link can't be the way
+// round one.
+func TestAResetLinkCantLinkAProviderPastTwoFactor(t *testing.T) {
+	f, p := withProvider(t, true)
+	dave := f.person(t, "dave", false)
+	_, raw, err := f.store.CreateInvite(t.Context(), store.Holder, store.InviteRequest{Name: "dave", Reset: true}, f.clock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := oidctest.Identity{Subject: "someone", Email: "someone@other.org"}
+
+	// Turned on after setting out, so the last step has to refuse it too.
+	p.LogIn(who)
+	begin := f.do(t, http.MethodGet, "/invite/"+raw+"/oidc", nil, home, "")
+	flow := begin.cookies[oidcName]
+	if flow == nil {
+		t.Fatalf("start: %d %s", begin.status, begin.body)
+	}
+	f.enrol(t, dave)
+	client := p.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, begin.header.Get("Location"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	back, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.do(t, http.MethodGet, back.RequestURI(), nil, home, "", "Cookie", oidcName+"="+flow.Value); got.status != http.StatusConflict || got.cookie != nil {
+		t.Errorf("linking: %d", got.status)
+	}
+
+	if got := f.do(t, http.MethodGet, "/invite/"+raw+"/oidc", nil, home, ""); got.status != http.StatusConflict || got.cookies[oidcName] != nil {
+		t.Errorf("starting again: %d", got.status)
+	}
+	page := f.do(t, http.MethodGet, "/invite/"+raw, nil, home, "")
+	if strings.Contains(page.body, "/oidc") || !strings.Contains(page.body, "has two-factor on") || !strings.Contains(page.body, `type="password"`) {
+		t.Errorf("invite page: %s", page.body)
+	}
+	if got := f.sso(t, p, "/login/oidc", who); got.status != http.StatusForbidden || got.cookie != nil {
+		t.Errorf("the provider's login got linked: %d", got.status)
+	}
+	// Nothing happened, so the session and the link are as they were.
+	if got := f.get(t, dave, "/"); got.status != http.StatusOK {
+		t.Errorf("their session: %d", got.status)
+	}
+
+	if err := f.store.DisableTOTP(t.Context(), dave.actor.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sso(t, p, "/invite/"+raw+"/oidc", who); got.status != http.StatusSeeOther || got.cookie == nil {
+		t.Errorf("with two-factor off: %d", got.status)
+	}
+}
+
 func TestAForgedReturnFromTheProvider(t *testing.T) {
 	f, p := withProvider(t, true)
 	who := oidctest.Identity{Subject: "a", Email: "a@example.com", EmailVerified: true}

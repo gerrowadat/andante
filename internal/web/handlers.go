@@ -263,7 +263,7 @@ func (s *site) sourceEvents(w http.ResponseWriter, r *http.Request, v visitor) {
 	// Before the first look, so that nothing in between is missed.
 	changed, stop := s.watcher.watch(source.ID)
 	defer stop()
-	stream, ok := s.openStream(w, r, v, "source")
+	stream, ok := s.openStream(w, r, v, "source", "gone")
 	if !ok {
 		return
 	}
@@ -640,7 +640,7 @@ func (s *site) readEvents(w http.ResponseWriter, r *http.Request, v visitor) {
 	// Before the first look, so that nothing in between is missed.
 	changed, stop := s.watcher.watch(found.Read.SourceID)
 	defer stop()
-	stream, ok := s.openStream(w, r, v, "read")
+	stream, ok := s.openStream(w, r, v, "read", "gone")
 	if !ok {
 		return
 	}
@@ -813,6 +813,7 @@ func (s *site) addToken(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.fail(w, err)
 		return
 	}
+	s.audit(r.Context(), v.session.Name, "feed-token.created", label, s.client(r))
 	http.Redirect(w, r, "/reads/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
@@ -831,6 +832,7 @@ func (s *site) revokeToken(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.fail(w, err)
 		return
 	}
+	s.audit(r.Context(), v.session.Name, "feed-token.revoked", "", s.client(r))
 	back := "/"
 	if read, err := strconv.ParseInt(r.PostForm.Get("read"), 10, 64); err == nil && read > 0 {
 		back = "/reads/" + strconv.FormatInt(read, 10)
@@ -1215,6 +1217,7 @@ func (s *site) endSession(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.fail(w, err)
 		return
 	}
+	s.audit(r.Context(), v.session.Name, "session.revoked", "", s.client(r))
 	http.Redirect(w, r, "/account", http.StatusSeeOther)
 }
 
@@ -1248,6 +1251,7 @@ func (s *site) revokeAPIToken(w http.ResponseWriter, r *http.Request, v visitor)
 	case err != nil:
 		s.fail(w, err)
 	default:
+		s.audit(r.Context(), v.session.Name, "api-token.revoked", "", s.client(r))
 		http.Redirect(w, r, "/account", http.StatusSeeOther)
 	}
 }

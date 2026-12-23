@@ -58,6 +58,11 @@ SSE is part of the HTML standard, goes over a plain HTTP response, sends the ses
 any other request, and reconnects by itself. WebSockets are two-way, which we don't need, and need a
 library on the server. Polling every couple of seconds is the meta refresh with better manners.
 
+A session can end while its page is open, so a stream checks it before everything it sends,
+heartbeats included. If it's ended, or two-factor is now required and isn't set up, the stream clears
+what the page was showing, says they've been logged out, and closes. The check doesn't count as using
+the session, or a page left open would keep it from ever running out.
+
 ### Styling: Pico CSS
 
 [Pico CSS](https://picocss.com/) styles plain semantic HTML with few or no classes, which suits

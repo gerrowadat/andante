@@ -293,7 +293,7 @@ func (s *site) foundEvents(w http.ResponseWriter, r *http.Request, v visitor) {
 		http.NotFound(w, r)
 		return
 	}
-	stream, ok := s.openStream(w, r, v, "discovery")
+	stream, ok := s.openStream(w, r, v, "discovery", "done")
 	if !ok {
 		return
 	}
@@ -322,7 +322,8 @@ func (s *site) foundEvents(w http.ResponseWriter, r *http.Request, v visitor) {
 }
 
 // await waits for changed or wake, keeping the stream alive meanwhile. It's false when
-// the stream should end: the browser left, the server is stopping or a write failed.
+// the stream should end: the browser left, the server is stopping, the session ended or a
+// write failed.
 func (s *site) await(r *http.Request, stream *eventStream, changed <-chan struct{}, wake <-chan time.Time) bool {
 	for {
 		select {

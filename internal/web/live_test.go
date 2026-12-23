@@ -19,6 +19,7 @@ import (
 	catalogue "github.com/gerrowadat/andante/internal/catalogue/store"
 	"github.com/gerrowadat/andante/internal/discovery/sitetest"
 	"github.com/gerrowadat/andante/internal/schedule"
+	"github.com/gerrowadat/andante/internal/store"
 )
 
 // event is one Server-Sent Event, or a comment when comment is set.
@@ -372,6 +373,58 @@ func TestAStreamOutlivesTheServersTimeouts(t *testing.T) {
 	if got := metric(t, f, "andante_web_streams", "source"); got != 1 {
 		t.Errorf("open source streams: %v", got)
 	}
+}
+
+// A page left open stops showing things once its session ends, however it ends.
+func TestAStreamEndsWithItsSession(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	source := f.source(t, "Harbour Lights")
+	at := "/sources/" + strconv.FormatInt(source, 10) + "/events"
+	yes := true
+	ways := map[string]func(p person) error{
+		"disabled": func(p person) error {
+			_, err := f.store.UpdateUser(ctx, p.actor.UserID, store.UserChange{Disabled: &yes}, f.clock())
+			return err
+		},
+		"logged out":               func(p person) error { return f.store.EndSession(ctx, p.session, f.clock()) },
+		"has to set two-factor up": func(person) error { return f.store.SetRequireTOTP(ctx, true) },
+	}
+	n := 0
+	for _, name := range []string{"disabled", "logged out", "has to set two-factor up"} {
+		n++
+		t.Run(name, func(t *testing.T) {
+			p := f.person(t, "p"+strconv.Itoa(n), false)
+			s := f.stream(t, p, at)
+			s.until(t, "5 so far")
+			if err := ways[name](p); err != nil {
+				t.Fatal(err)
+			}
+			s.until(t, "been logged out")
+			if closing, ok := s.next(t); !ok || closing.name != "gone" {
+				t.Errorf("closing: %+v, %v", closing, ok)
+			}
+			if !s.ended(t) {
+				t.Error("the stream is still open")
+			}
+			if got := metric(t, f, "andante_web_streams_logged_out_total", "source"); got != float64(n) {
+				t.Errorf("andante_web_streams_logged_out_total = %v, want %d", got, n)
+			}
+		})
+	}
+}
+
+// An open page isn't someone using the site, so its stream mustn't keep the session going.
+func TestAStreamDoesntKeepItsSessionAlive(t *testing.T) {
+	f := newFixture(t)
+	alice := f.person(t, "alice", false)
+	source := f.source(t, "Harbour Lights")
+	s := f.stream(t, alice, "/sources/"+strconv.FormatInt(source, 10)+"/events")
+	s.until(t, "5 so far")
+	f.advance(store.SessionIdle - time.Hour)
+	time.Sleep(300 * time.Millisecond) // Three of the tests' heartbeats.
+	f.advance(2 * time.Hour)
+	s.until(t, "been logged out")
 }
 
 // Each person can only have so many open, and a stream ends when the server stops.

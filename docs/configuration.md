@@ -144,7 +144,8 @@ Someone the provider logs in gets an account if their verified email is in an
 `--oidc-allowed-domain`, or they're in an `--oidc-allowed-group`. Everyone else needs an invite,
 which offers single sign-on as well as a password. To let an existing user log in with the provider,
 make them a new password link (`andante invite add dave --reset`) and have them use single sign-on on
-it.
+it. If they have two-factor on, they have to turn it off first, or an admin can from the Users page,
+because andante doesn't ask for a code after a single sign-on.
 
 `--no-password-login` with a provider leaves single sign-on as the only way in.
 

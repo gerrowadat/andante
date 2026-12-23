@@ -81,20 +81,36 @@ func (s *Store) CreateSession(ctx context.Context, userID int64, client Client, 
 // LookupSession returns the live session raw stands for, or ErrNotFound. It notes
 // the session's use at most once a minute.
 func (s *Store) LookupSession(ctx context.Context, raw string, now time.Time) (Session, error) {
+	session, seen, err := s.liveSession(ctx, raw, now)
+	if err != nil {
+		return Session{}, err
+	}
+	if now.Sub(seen) > time.Minute {
+		if err := s.queries.TouchSession(ctx, db.TouchSessionParams{ID: session.ID, LastSeenAt: now}); err != nil {
+			return Session{}, fmt.Errorf("record session use: %w", err)
+		}
+	}
+	return session, nil
+}
+
+// CheckSession is LookupSession without counting as use, for a page that's only being
+// left open, which shouldn't keep its session from running out.
+func (s *Store) CheckSession(ctx context.Context, raw string, now time.Time) (Session, error) {
+	session, _, err := s.liveSession(ctx, raw, now)
+	return session, err
+}
+
+// liveSession returns a live session and when it was last used.
+func (s *Store) liveSession(ctx context.Context, raw string, now time.Time) (Session, time.Time, error) {
 	hash := sha256.Sum256([]byte(raw))
 	row, err := s.queries.GetLiveSession(ctx, db.GetLiveSessionParams{
 		TokenHash: hash[:], CreatedAfter: now.Add(-SessionAbsolute), SeenAfter: now.Add(-SessionIdle),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Session{}, ErrNotFound
+		return Session{}, time.Time{}, ErrNotFound
 	}
 	if err != nil {
-		return Session{}, fmt.Errorf("look up session: %w", err)
-	}
-	if now.Sub(row.LastSeenAt) > time.Minute {
-		if err := s.queries.TouchSession(ctx, db.TouchSessionParams{ID: row.ID, LastSeenAt: now}); err != nil {
-			return Session{}, fmt.Errorf("record session use: %w", err)
-		}
+		return Session{}, time.Time{}, fmt.Errorf("look up session: %w", err)
 	}
 	return Session{
 		ID: row.ID, UserID: row.UserID, Name: row.Name, Role: row.Role, Method: row.Method,
@@ -103,7 +119,7 @@ func (s *Store) LookupSession(ctx context.Context, raw string, now time.Time) (S
 		CanInvite:     row.Role == RoleAdmin || row.WhoCanInvite == InvitesByUsers,
 		CanAddSources: row.Role == RoleAdmin || row.WhoCanAddSources == SourcesByUsers,
 		Theme:         deref(row.Theme),
-	}, nil
+	}, row.LastSeenAt, nil
 }
 
 // ListSessions returns up to limit of a user's live sessions with IDs above after.

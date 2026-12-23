@@ -31,6 +31,7 @@ Two-factor takes a code from an authenticator app as well as your password. Sett
 ten recovery codes, each good for one login without your phone. An admin can require it for
 everyone who logs in with a password, on the Users page or with `andante settings set
 --require-two-factor`, and can turn off someone's if they've lost their phone and their codes.
+A password reset link still asks for a code.
 
 An admin can delete a source from its page. If anyone reads it, their reads go with it and their
 feed links stop working, so the page says how many there are and asks for the source's slug before

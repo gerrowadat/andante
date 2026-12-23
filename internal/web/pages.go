@@ -86,5 +86,6 @@ var (
     <p>{{.Policy.Rule}} A few words strung together is easy to type and hard to guess.</p>
     <p><button>Set password</button></p>
   </form>{{end}}
-  {{if .OIDC}}<p><a href="{{root}}/invite/{{.Token}}/oidc{{if .Picked}}?name={{.Name}}{{end}}">{{if .Password}}Or use{{else}}Use{{end}} single sign-on</a></p>{{end}}{{end}}`)
+  {{if and .OIDC .TwoFactor}}<p>This account has two-factor on, so this link can't connect single sign-on to it. Turn two-factor off first, or ask an admin to.</p>
+  {{else if .OIDC}}<p><a href="{{root}}/invite/{{.Token}}/oidc{{if .Picked}}?name={{.Name}}{{end}}">{{if .Password}}Or use{{else}}Use{{end}} single sign-on</a></p>{{end}}{{end}}`)
 )

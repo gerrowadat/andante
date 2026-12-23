@@ -34,6 +34,9 @@ var (
 	ErrNotAllowed = errors.New("not allowed")
 	// ErrInviteLimit means a user's invites would let in more people than the limit.
 	ErrInviteLimit = errors.New("that's more invite places than you have left")
+	// ErrTwoFactor means a reset link can't link an identity, because the account has
+	// two-factor on and logging in with the identity would never ask for a code.
+	ErrTwoFactor = errors.New("two-factor is on for this account")
 	// ErrBadInvite means an invite asked for something it can't have.
 	ErrBadInvite = errors.New("an invite is for 1 to 100 people, for up to 30 days, and a name or a reset is for one person")
 )
@@ -276,9 +279,10 @@ func (s *Store) DeleteInvite(ctx context.Context, by Actor, id int64) error {
 }
 
 // RedeemInvite uses an invite: it sets the password, creating the user if the invite
-// is for a new one, ends every other session, and logs them in. name is the name
-// picked by whoever is using an invite that doesn't have one. Holding the invite's row
-// means two people can't both take its last use.
+// is for a new one, ends every other session, and logs them in. The session is empty if
+// they have two-factor on, because they still owe a code. name is the name picked by
+// whoever is using an invite that doesn't have one. Holding the invite's row means two
+// people can't both take its last use.
 func (s *Store) RedeemInvite(ctx context.Context, raw, name, passwordHash string, client Client, now time.Time) (db.User, string, error) {
 	return s.redeem(ctx, raw, name, MethodPassword, client, now, func(q *db.Queries, user db.User) error {
 		return q.SetPassword(ctx, db.SetPasswordParams{ID: user.ID, PasswordHash: &passwordHash})
@@ -287,9 +291,13 @@ func (s *Store) RedeemInvite(ctx context.Context, raw, name, passwordHash string
 
 // RedeemInviteWithIdentity is RedeemInvite for someone who logged in at an OpenID
 // provider: the identity is linked to the user in place of a password. It's
-// ErrConflict if the identity already belongs to someone.
+// ErrConflict if the identity already belongs to someone, and ErrTwoFactor if the user
+// has two-factor on.
 func (s *Store) RedeemInviteWithIdentity(ctx context.Context, raw, name string, id Identity, client Client, now time.Time) (db.User, string, error) {
 	return s.redeem(ctx, raw, name, MethodOIDC, client, now, func(q *db.Queries, user db.User) error {
+		if user.TotpEnabledAt != nil {
+			return ErrTwoFactor
+		}
 		return q.InsertIdentity(ctx, db.InsertIdentityParams{UserID: user.ID, Issuer: id.Issuer, Subject: id.Subject, CreatedAt: now})
 	})
 }
@@ -354,6 +362,9 @@ func (s *Store) redeem(ctx context.Context, raw, name, method string, client Cli
 		}
 		if err := q.UseInvite(ctx, db.UseInviteParams{InviteID: invite.ID, UserID: &user.ID, UsedAt: now}); err != nil {
 			return err
+		}
+		if user.TotpEnabledAt != nil {
+			return nil
 		}
 		session, err = insertSession(ctx, q, user.ID, method, client, now)
 		return err
